@@ -2,6 +2,7 @@ mod names;
 mod network;
 mod profiles;
 mod reachability;
+mod routing;
 mod ui;
 mod updater;
 
@@ -21,6 +22,10 @@ struct Kestrel {
     removing: Option<usize>,
     names: Option<names::Names>,
     offline: bool,
+    router: routing::Router,
+    tunnel: Option<tokio::task::JoinHandle<()>>,
+    tunnel_status: Option<String>,
+    tunnel_attempt: usize,
     monitor: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -118,6 +123,7 @@ impl Kestrel {
         tokio::spawn(network::run(
             profile.keys.clone(),
             profile.device.clone(),
+            self.router.session(id),
             rx,
             move |status| {
                 let open = interactive && matches!(status, Status::SignIn(_));
@@ -170,11 +176,46 @@ impl Kestrel {
         }
     }
 
+    fn toggle_routing(&mut self) {
+        self.tunnel_attempt += 1;
+        if let Some(task) = self.tunnel.take() {
+            task.abort();
+            self.tunnel_status = None;
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let attempt = self.tunnel_attempt;
+        self.tunnel_status = Some("Starting…".into());
+        let router = self.router.clone();
+        self.tunnel = Some(tokio::spawn(async move {
+            let result = router
+                .run(|message| {
+                    handle.update(move |app, _| {
+                        if app.tunnel_attempt == attempt {
+                            app.tunnel_status = Some(message);
+                        }
+                    });
+                })
+                .await;
+            handle.update(move |app, _| {
+                if app.tunnel_attempt == attempt {
+                    app.tunnel_status = result.err();
+                    app.tunnel = None;
+                }
+            });
+        }));
+    }
+
     fn stop_monitor_if_idle(&mut self) {
         if !self.profiles.iter().any(|p| p.enabled)
             && let Some(task) = self.monitor.take()
         {
             task.abort();
+            if self.tunnel.is_some() {
+                self.toggle_routing();
+            }
             self.offline = false;
         }
     }

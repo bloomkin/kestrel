@@ -23,55 +23,102 @@ pub enum Status {
 pub async fn run(
     keys: PersistState,
     hostname: Option<String>,
+    session: crate::routing::Session,
     stop: oneshot::Receiver<()>,
     mut notify: impl FnMut(Status),
 ) {
     let mut config = Config::from(keys);
     config.requested_hostname = hostname;
     config.client_name = Some("Kestrel".into());
-    let Ok(device) = Device::new(&config, None).await else {
+    let Ok((device, packets)) = Device::new_with_packet_io(&config, None).await else {
         notify(Status::Failed("Couldn’t start Tailscale"));
         return;
     };
     tokio::select! {
         _ = stop => {}
-        error = monitor(&device, &mut notify) => notify(Status::Failed(error)),
+        error = monitor(&device, &packets, &session, &mut notify) => notify(Status::Failed(error)),
     }
+    drop(session);
     device.shutdown(Some(Duration::from_secs(5))).await;
 }
 
-async fn monitor(device: &Device, notify: &mut impl FnMut(Status)) -> &'static str {
+async fn monitor(
+    device: &Device,
+    packets: &tailscale::PacketIo,
+    session: &crate::routing::Session,
+    notify: &mut impl FnMut(Status),
+) -> &'static str {
     let mut previous = Status::Connecting;
     loop {
-        let status = match timeout(Duration::from_secs(30), device.is_authorized()).await {
-            Err(_) => return "Tailscale didn’t respond. Check your connection.",
-            Ok(Err(_)) => return "Couldn’t authorize this device",
-            Ok(Ok(AuthState::NotAuthorized(url))) => {
+        let status = match authorization(device).await {
+            Err(error) => return error,
+            Ok(AuthState::NotAuthorized(url)) => {
                 if url.scheme() != "https" || url.host_str() != Some("login.tailscale.com") {
                     return "Unexpected sign-in address";
                 }
                 Status::SignIn(url.into())
             }
-            Ok(Ok(AuthState::Authorized)) => {
-                let Ok(Ok(node)) = timeout(Duration::from_secs(30), device.self_node()).await
-                else {
-                    return "Couldn’t load the tailnet. Check device approval.";
-                };
-                Status::Connected {
-                    name: node.tailnet.unwrap_or_else(|| node.hostname.clone()),
-                    host: node.hostname,
-                    ip: node.tailnet_address.ipv4.addr(),
-                }
-            }
+            Ok(AuthState::Authorized) => break,
         };
-        let signed_in = matches!(status, Status::Connected { .. });
         if status != previous {
             previous = status.clone();
             notify(status);
         }
-        // The library long-polls the browser flow. These are local actor queries.
-        sleep(Duration::from_secs(if signed_in { 10 } else { 1 })).await;
+        sleep(Duration::from_secs(1)).await;
     }
+    loop {
+        let Ok(Ok((node, peers))) = timeout(Duration::from_secs(30), async {
+            tokio::try_join!(device.self_node(), device.watch_peers())
+        })
+        .await
+        else {
+            return "Couldn’t load the tailnet. Check device approval.";
+        };
+        let status = Status::Connected {
+            name: node
+                .tailnet
+                .clone()
+                .unwrap_or_else(|| node.hostname.clone()),
+            host: node.hostname.clone(),
+            ip: node.tailnet_address.ipv4.addr(),
+        };
+        if previous != status {
+            previous = status.clone();
+            notify(status);
+        }
+        tokio::select! {
+            error = session.serve(packets, &node, peers) => return error,
+            result = wait_for_change(device, &node) => {
+                if let Err(error) = result { return error; }
+            }
+        }
+    }
+}
+
+// Keep forwarding packets while the control plane responds to local queries.
+async fn wait_for_change(device: &Device, node: &tailscale::NodeInfo) -> Result<(), &'static str> {
+    loop {
+        sleep(Duration::from_secs(10)).await;
+        if !matches!(authorization(device).await?, AuthState::Authorized) {
+            return Err("Authorization expired. Reconnect to sign in.");
+        }
+        let Ok(Ok(current)) = timeout(Duration::from_secs(10), device.self_node()).await else {
+            return Err("Couldn’t refresh this device");
+        };
+        if current.tailnet_address != node.tailnet_address
+            || current.hostname != node.hostname
+            || current.tailnet != node.tailnet
+        {
+            return Ok(());
+        }
+    }
+}
+
+async fn authorization(device: &Device) -> Result<AuthState, &'static str> {
+    timeout(Duration::from_secs(30), device.is_authorized())
+        .await
+        .map_err(|_| "Tailscale didn’t respond. Check your connection.")?
+        .map_err(|_| "Couldn’t authorize this device")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -89,6 +136,7 @@ async fn independent_browser_logins() {
             tokio::spawn(run(
                 PersistState::default(),
                 Some("kestrel-test".into()),
+                crate::routing::Router::default().session(1),
                 rx,
                 move |status| {
                     let _ = tx.send(status);

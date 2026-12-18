@@ -108,6 +108,32 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             .child(spacer())
             .child(add),
     );
+    if cfg!(feature = "system-tunnel") {
+        let active = app.tunnel.is_some();
+        let description = app.tunnel_status.as_deref().unwrap_or(
+            "Connect Mac apps to peer IPs and allow incoming traffic permitted by each tailnet.",
+        );
+        root = root.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(12.)
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .gap(3.)
+                        .child(label("System routing", 14., 600., fg))
+                        .child(label(description, 12., 400., muted).wrap_anywhere()),
+                )
+                .child(button(
+                    if active { "Stop VPN" } else { "Start VPN" },
+                    fg,
+                    false,
+                    |app, _| app.toggle_routing(),
+                )),
+        );
+    }
     let mut list = col().w_full().gap(10.);
     for (i, p) in app.profiles.iter().enumerate() {
         let id = p.id;
