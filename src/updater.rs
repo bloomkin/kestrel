@@ -6,9 +6,8 @@ use objc2::{
 use objc2_foundation::{NSBundle, NSString};
 
 use objc2_app_kit::NSAlert;
-use rune::{App, MenuItem};
 
-pub fn configure(app: App<crate::Kestrel>) -> App<crate::Kestrel> {
+pub fn start() -> bool {
     let bundle = NSBundle::mainBundle();
     let configured = ["SUFeedURL", "SUPublicEDKey"].iter().all(|key| {
         bundle
@@ -16,13 +15,7 @@ pub fn configure(app: App<crate::Kestrel>) -> App<crate::Kestrel> {
             .and_then(|value| value.downcast::<NSString>().ok())
             .is_some_and(|value| !value.is_empty())
     });
-    if !configured {
-        return app;
-    }
-
-    // Start Sparkle on the AppKit thread after launch.
-    app.handle().update(|_, _| CONTROLLER.with(|_| {}));
-    app.menu_item(MenuItem::new("Check for Updates…", |_, _| check()))
+    configured && CONTROLLER.with(Option::is_some)
 }
 
 thread_local! {
@@ -46,7 +39,7 @@ fn load() -> Option<Retained<AnyObject>> {
     }
 }
 
-fn check() {
+pub fn check() {
     CONTROLLER.with(|controller| {
         if let Some(controller) = controller {
             // SAFETY: AppKit menu action on the main thread with an optional sender.

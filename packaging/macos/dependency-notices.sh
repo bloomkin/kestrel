@@ -28,15 +28,4 @@ tar -xzf "$archive" -C "$output" "$about_name/cargo-about"
     --config "$packaging_dir/about.toml" "$packaging_dir/dependency-notices.hbs" \
     --output-file "$resources/Rust-dependency-notices.txt"
 
-metadata=$(cargo metadata --locked --format-version 1 --filter-platform "$target")
-crate_dir() {
-    python3 -c 'import json, pathlib, sys
-print(next(pathlib.Path(p["manifest_path"]).parent for p in json.load(sys.stdin)["packages"] if p["name"] == sys.argv[1]))' "$1" <<<"$metadata"
-}
-
-rune_dir="$(crate_dir rune)"
-rune_root="$rune_dir/../.."
-cp "$rune_root/LICENSE" "$resources/Rune-LICENSE.txt"
-cp "$rune_dir/assets/Inter-LICENSE.txt" "$resources/"
-cp "$rune_root/THIRD_PARTY_NOTICES.md" "$resources/Rune-THIRD-PARTY-NOTICES.md"
 cp "$rust_copyright" "$resources/Rust-standard-library-COPYRIGHT.html"

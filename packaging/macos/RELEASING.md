@@ -45,7 +45,7 @@ codesign --verify --strict -R="notarized" "$app"/Contents/Library/SystemExtensio
 
 For a signed release build, also export `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_KEY` before running the package script. The script checks both profiles for `packet-tunnel-provider-systemextension` and signs the embedded extension before the app. It uses a team-prefixed macOS app group for the extension’s [Mach service](https://developer.apple.com/forums/thread/776759).
 
-Install the signed app in Applications. Choose **Start VPN** with a connected tailnet and at least one peer. On first connection, approve Kestrel’s network extension in System Settings and allow the VPN configuration when prompted. macOS may require a restart after an extension update.
+Install the signed app in Applications. Routing starts automatically when a connected tailnet has a peer. On first connection, approve Kestrel’s network extension in System Settings and allow the VPN configuration when prompted. macOS may require a restart after an extension update.
 
 ## Configure GitHub Actions
 

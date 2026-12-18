@@ -123,7 +123,7 @@ pub(super) async fn forward(
     stream: TcpStream,
     networks: &mut watch::Receiver<Topology>,
     mut incoming: broadcast::Receiver<(usize, Vec<u8>)>,
-    notify: &mut impl FnMut(String),
+    notify: &mut impl FnMut(bool),
 ) -> io::Result<Exit> {
     let mut link = LengthDelimitedCodec::builder()
         .max_frame_length(1 << 20)
@@ -149,6 +149,7 @@ pub(super) async fn forward(
         )?;
         // A rename updates DNS records without resetting the tunnel.
         if applied != settings {
+            notify(false);
             applied = settings;
             let applied_ok = timeout(IO_TIMEOUT, async {
                 link.send(Bytes::copy_from_slice(&applied)).await?;
@@ -169,7 +170,7 @@ pub(super) async fn forward(
                 return Ok(Exit::Stopped);
             }
         }
-        notify(plan.summary());
+        notify(true);
         loop {
             let packet = tokio::select! {
                 _ = networks.changed() => break,

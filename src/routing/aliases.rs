@@ -20,7 +20,6 @@ pub(super) struct Aliases {
 pub(super) struct Routes {
     pub forward: BTreeMap<IpAddr, (usize, IpAddr)>,
     pub reverse: BTreeMap<(usize, IpAddr), IpAddr>,
-    pub aliased: usize,
 }
 
 impl Aliases {
@@ -90,7 +89,6 @@ impl Aliases {
                     alias
                 }
             };
-            routes.aliased += 1;
             routes.forward.insert(alias, (id, ip));
             routes.reverse.insert((id, ip), alias);
         }

@@ -10,24 +10,24 @@
 
 1. Follow the [build instructions](packaging/macos/RELEASING.md) to create the installer.
 2. Open the DMG in `target/macos` and drag **Kestrel** into **Applications**.
-3. Open **Kestrel** from Applications.
+3. Open **Kestrel** and choose **Add Tailnet…** from the menu bar. Confirm your device name, optionally name the tailnet and sign in through your browser. Repeat for each tailnet.
+4. Approve the network extension and VPN configuration when macOS asks. Routing starts automatically as soon as a peer is available.
 
-Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it directly from the repository, use `cargo run`.
+Kestrel requires Apple silicon and macOS 12 or later. **Launch at Login** is available on macOS 13 and later. For development, `cargo run` supports account management and device discovery. System routing requires the [signed app](packaging/macos/RELEASING.md#provision-the-system-tunnel).
 
-## Features
+## Using Kestrel
 
-- **Multiple tailnets** — Choose **Add Tailnet**, confirm the device name and sign in through your browser. Repeat for each network. Each tailnet sees this Mac as a separate Tailscale device.
-- **Tailnet names** — Give each network a local name like Personal or Work. Choose **Rename** to change it without signing in again.
-- **Connection management** — See the hostname and Tailscale IP for each connection. Disconnect and reconnect independently. Kestrel restores active connections when you reopen the app.
-- **Peer discovery** — Choose **Peers** on a connected tailnet to search by name or address and see connection status. Click a device name to copy its full DNS name, or click an IP to copy it.
-- **Forget a tailnet** — Disconnect and choose **Forget…** to delete its saved identity from this Mac. To remove the device from the tailnet, use the Tailscale admin console.
+Kestrel lives in the menu bar and restores your connected tailnets on launch. Each tailnet sees this Mac as a separate device. Use a tailnet’s submenu to rename, disconnect, reconnect or forget it.
 
-## System routing
+Use SSH, browsers and other apps with a peer’s IP or MagicDNS name. If two devices share a short name, use the full name, such as `home-server.example.ts.net`. For overlapping IPs, Kestrel assigns deterministic addresses and returns them through MagicDNS, Raycast and the CLI. The default route and advertised subnets stay unchanged.
 
-In the [signed app](packaging/macos/RELEASING.md#provision-the-system-tunnel), choose **Start VPN** and approve the macOS prompts. You can then use SSH, your browser and other apps with peers’ Tailscale IPs. Incoming connections can reach services listening on this Mac, subject to tailnet policies and the Mac’s firewall. **Stop VPN** stops routing while keeping your tailnets connected.
+## Raycast and CLI
 
-With the VPN running, use a unique MagicDNS name like `ssh user@home-server`. If multiple tailnets have a `home-server`, use the full name from **Peers**, such as `home-server.example.ts.net`. Kestrel answers IPv4 and IPv6 lookups locally for connected tailnets. Other domains keep using your existing DNS servers.
+To install the local Raycast extension, run `cd integrations/raycast && npm ci && npm run dev`. Once it builds, press Control-C. In Raycast, run **Search Devices** to find peers across all connected tailnets. Press Return to SSH or Command-K for other actions, including **SSH As…**, opening a browser and copying addresses. Choose Terminal, Ghostty or iTerm in extension preferences.
 
-If peers share an IP, use the address in **Peers** or connect by name. Kestrel assigns each conflicting peer a separate address. Macs resolving the same conflict generate the same addresses unless one is already taken. Kestrel leaves the default route and advertised subnets alone.
+For scripts, query the running app directly.
 
-Kestrel reconnects after sleep and network changes. Start the VPN again after relaunching Kestrel. Plain `cargo run` supports account management and peer discovery.
+```sh
+/Applications/Kestrel.app/Contents/MacOS/kestrel devices --json
+/Applications/Kestrel.app/Contents/MacOS/kestrel status --json
+```

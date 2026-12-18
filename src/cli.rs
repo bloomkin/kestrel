@@ -169,10 +169,10 @@ mod tests {
         let path = dir.path().join("cli.sock");
         drop(bind(&path).unwrap()); // Stale listener from a previous launch.
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        serve_at(&path, Handle(tx)).unwrap();
+        serve_at(&path, Handle(tx.clone())).unwrap();
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
 
-        let mut app = Kestrel::default();
+        let mut app = Kestrel::new(Handle(tx));
         app.profiles.push(Profile {
             status: Status::SignIn("https://secret".into()),
             ..Default::default()

@@ -83,17 +83,11 @@ impl Default for Router {
 }
 
 impl Router {
-    pub fn addresses(&self, id: usize, peer: &Peer) -> [IpAddr; 2] {
+    pub fn routed_addresses(&self, id: usize, peer: &Peer) -> Option<[IpAddr; 2]> {
         let state = self.networks.borrow();
-        peer.addresses().map(|ip| {
-            state
-                .plan
-                .routes
-                .reverse
-                .get(&(id, ip))
-                .copied()
-                .unwrap_or(ip)
-        })
+        let routes = &state.plan.routes.reverse;
+        let [v4, v6] = peer.addresses();
+        Some([*routes.get(&(id, v4))?, *routes.get(&(id, v6))?])
     }
 
     pub fn session(
@@ -108,17 +102,15 @@ impl Router {
         }
     }
 
-    pub async fn run(&self, mut notify: impl FnMut(String)) -> Result<(), String> {
+    pub async fn run(&self, mut notify: impl FnMut(bool)) -> Result<(), String> {
         let mut networks = self.networks.subscribe();
         let mut delay = std::time::Duration::ZERO;
         loop {
-            let plan = networks.borrow_and_update().plan.clone();
-            if plan.routes.forward.is_empty() {
-                notify("Waiting for peers".into());
+            notify(false);
+            if networks.borrow_and_update().plan.routes.forward.is_empty() {
                 networks.changed().await.map_err(|_| "No more sessions")?;
                 continue;
             }
-            notify("Starting VPN · Allow Kestrel in System Settings".into());
             let connection = bridge::connect();
             tokio::pin!(connection);
             let tunnel = loop {
@@ -152,10 +144,7 @@ impl Router {
                     }
                     Err(_) => {
                         delay = crate::network::retry_delay(delay, Some(started.elapsed()));
-                        notify(format!(
-                            "VPN interrupted · Retrying in {}s",
-                            delay.as_secs()
-                        ));
+                        notify(false);
                         tokio::time::sleep(delay).await;
                     }
                 }
@@ -329,17 +318,6 @@ impl Plan {
         plan
     }
 
-    fn summary(&self) -> String {
-        let mut text = format!("{} IP routes", self.routes.forward.len());
-        if !self.records.is_empty() {
-            text.push_str(" · MagicDNS");
-        }
-        if self.routes.aliased > 0 {
-            text.push_str(&format!(" · {} IP aliases", self.routes.aliased));
-        }
-        text
-    }
-
     // DNS stays on this Mac. Only a local DNS response returns to the tunnel here.
     fn outbound(&self, networks: &Networks, mut data: Vec<u8>) -> Option<Vec<u8>> {
         let (src, dst) = packet::addresses(&data)?;
@@ -419,7 +397,14 @@ mod tests {
         ]);
         let mut book = aliases::Aliases::default();
         let plan = Plan::new(&networks, &mut book);
-        assert_eq!(plan.routes.aliased, 3);
+        assert_eq!(
+            plan.routes
+                .forward
+                .iter()
+                .filter(|(alias, (_, real))| *alias != real)
+                .count(),
+            3
+        );
         assert_eq!(plan.records["box.a.ts.net"], [ip(5)]);
         assert_eq!(plan.records["box.b.ts.net"], [ip(4)]);
         let left = plan.records["duplicate.a.ts.net"][0];

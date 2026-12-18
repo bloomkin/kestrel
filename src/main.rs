@@ -1,79 +1,137 @@
-mod names;
+mod cli;
+mod menu;
 mod network;
 mod peers;
 mod profiles;
 mod reachability;
 mod routing;
-mod ui;
 mod updater;
 
+use menu::Action;
 use network::Status;
 use profiles::{Profile, Store};
-use rune::{App, AppHandle, AppSpec, Chrome, Image, ImageCache, Tx};
-use tokio::{runtime::Runtime, sync::watch};
+use tokio::{
+    runtime::Runtime,
+    sync::{mpsc, watch},
+};
 
-#[derive(Default)]
+// Serialize menu actions, network events and read-only CLI queries on one task.
+type Update = Box<dyn FnOnce(&mut Kestrel) + Send>;
+
+#[derive(Clone)]
+struct Handle(mpsc::UnboundedSender<Update>);
+
+impl Handle {
+    fn update(&self, f: impl FnOnce(&mut Kestrel) + Send + 'static) -> bool {
+        self.0.send(Box::new(f)).is_ok()
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Kestrel) + Send + 'static) {
+        self.update(move |app| {
+            f(app);
+            menu::update(app);
+        });
+    }
+}
+
 struct Kestrel {
-    mascot: Option<Image>,
-    handle: Option<AppHandle<Self>>,
+    handle: Handle,
     store: Option<Store>,
     profiles: Vec<Profile>,
     next_id: usize,
     error: Option<String>,
-    removing: Option<usize>,
-    names: Option<names::Names>,
-    peers_view: Option<ui::peers::View>,
     offline: bool,
+    routed: bool,
     router: routing::Router,
     tunnel: Option<tokio::task::JoinHandle<()>>,
     tunnel_status: Option<String>,
-    tunnel_attempt: usize,
     monitor: Option<tokio::task::JoinHandle<()>>,
 }
 
 fn main() {
+    cli::run_if_requested();
     let runtime = Runtime::new().expect("start network runtime");
-    let _guard = runtime.enter();
-    let spec = AppSpec {
-        min_size: Some((540., 360.)),
-        setup: Some(|state: &mut Kestrel, wake| {
-            let mascot = ImageCache::new(wake).load(&include_bytes!("../assets/mascot.png")[..]);
-            mascot.wait().expect("decode bundled mascot");
-            state.mascot = Some(mascot);
-        }),
-        scenes: &[
-            ("tailnets", ui::scene),
-            ("peers", ui::peers::scene),
-            ("offline", |s| {
-                ui::scene(s);
-                s.offline = true;
-            }),
-            ("rename", |s| {
-                ui::scene(s);
-                s.names = Some(names::Names::rename(0, &s.profiles[0]));
-            }),
-            ("add", |s| s.names = Some(names::Names::new())),
-        ],
-        ..AppSpec::new("Kestrel", (720., 480.), Kestrel::default, ui::view)
-    };
-    let app = App::new(spec).chrome(Chrome {
-        full_size_content: false,
-        ..Chrome::default()
+    let (tx, mut rx) = mpsc::unbounded_channel::<Update>();
+    let handle = Handle(tx);
+    let worker = handle.clone();
+    runtime.spawn(async move {
+        let mut app = Kestrel::new(worker);
+        while let Some(update) = rx.recv().await {
+            update(&mut app);
+        }
     });
-    let handle = app.handle();
-    let app = app.on_ready(move |_| {
-        let ready = handle.clone();
-        handle.update(move |app, _| app.start(ready));
-    });
-    updater::configure(app).run();
+    menu::run(move |action| handle.change(move |app| app.action(action)));
 }
 
 impl Kestrel {
-    fn start(&mut self, handle: AppHandle<Self>) {
-        if self.handle.is_some() || !self.profiles.is_empty() {
-            return;
+    fn new(handle: Handle) -> Self {
+        Self {
+            handle,
+            store: None,
+            profiles: Vec::new(),
+            next_id: 0,
+            error: None,
+            offline: false,
+            routed: false,
+            router: routing::Router::default(),
+            tunnel: None,
+            tunnel_status: None,
+            monitor: None,
         }
-        self.handle = Some(handle);
+    }
+
+    fn action(&mut self, action: Action) {
+        match action {
+            Action::Ready => self.start(),
+            Action::RetryRouting => self.start_routing(),
+            Action::Add { device, alias } if self.store.is_some() => {
+                self.profiles.push(Profile {
+                    device: Some(device),
+                    alias,
+                    ..Default::default()
+                });
+                self.connect(self.profiles.len() - 1, true);
+            }
+            Action::Add { .. } => {}
+            Action::Rename { id, .. }
+            | Action::Disconnect(id)
+            | Action::Reconnect(id)
+            | Action::Forget(id)
+            | Action::SignIn(id)
+            | Action::Cancel(id) => {
+                let Some(i) = self.profiles.iter().position(|p| p.id == id) else {
+                    return;
+                };
+                let profile = &mut self.profiles[i];
+                match action {
+                    Action::Rename { alias, .. } => {
+                        profile.alias = alias;
+                        self.save();
+                    }
+                    Action::Disconnect(_) => self.disconnect(i),
+                    Action::Cancel(_) if !matches!(profile.status, Status::Connected { .. }) => {
+                        self.disconnect(i)
+                    }
+                    Action::Reconnect(_) if profile.refresh.is_none() => {
+                        self.connect(i, true);
+                        self.save();
+                    }
+                    Action::Forget(_) if !profile.enabled => {
+                        self.profiles.remove(i);
+                        self.save();
+                    }
+                    Action::SignIn(_) => {
+                        if let Status::SignIn(url) = &profile.status {
+                            self.error = browser(url);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn start(&mut self) {
         let Some(home) = std::env::home_dir() else {
             self.error = Some("Couldn’t locate your home folder.".into());
             return;
@@ -82,6 +140,9 @@ impl Kestrel {
             Ok((store, profiles)) => {
                 self.store = Some(store);
                 self.profiles = profiles;
+                if let Err(e) = cli::serve(self.handle.clone()) {
+                    self.error = Some(format!("Couldn’t start the local CLI. {e}"));
+                }
                 for i in 0..self.profiles.len() {
                     if self.profiles[i].enabled {
                         self.connect(i, false);
@@ -105,20 +166,19 @@ impl Kestrel {
     }
 
     fn connect(&mut self, index: usize, mut interactive: bool) {
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
+        let handle = self.handle.clone();
+        self.start_routing();
         if self.monitor.is_none() {
             let ui = handle.clone();
             self.monitor = Some(tokio::spawn(reachability::watch(move |reachable| {
-                ui.update(move |app, _| app.network_changed(reachable));
+                ui.change(move |app| app.network_changed(reachable));
             })));
         }
         // A fresh ID per attempt discards queued updates after cancel or retry.
         self.next_id += 1;
         let id = self.next_id;
-        self.clear_peers(index);
         let profile = &mut self.profiles[index];
+        profile.peers = Default::default();
         let (refresh, rx) = watch::channel(());
         profile.refresh = Some(refresh);
         profile.id = id;
@@ -126,7 +186,7 @@ impl Kestrel {
         profile.enabled = true;
         let peer_ui = handle.clone();
         let session = self.router.session(id, move |peers| {
-            peer_ui.update(move |app, _| {
+            peer_ui.change(move |app| {
                 if let Some(profile) = app
                     .profiles
                     .iter_mut()
@@ -146,12 +206,12 @@ impl Kestrel {
                 if !matches!(status, Status::Connecting) {
                     interactive = false;
                 }
-                handle.update(move |app, tx| app.receive(id, status, open, tx));
+                handle.change(move |app| app.receive(id, status, open));
             },
         ));
     }
 
-    fn receive(&mut self, id: usize, status: Status, open: bool, tx: &mut Tx) {
+    fn receive(&mut self, id: usize, status: Status, open: bool) {
         let Some(index) = self
             .profiles
             .iter()
@@ -160,7 +220,7 @@ impl Kestrel {
             return;
         };
         if matches!(status, Status::Failed(_) | Status::Connecting) {
-            self.clear_peers(index);
+            self.profiles[index].peers = Default::default();
         }
         if matches!(status, Status::Failed(_)) {
             self.profiles[index].refresh = None;
@@ -172,7 +232,7 @@ impl Kestrel {
         if let Status::SignIn(url) = &status
             && open
         {
-            self.error = browser(tx, url);
+            self.error = browser(url);
         }
         let connected = matches!(status, Status::Connected { .. });
         p.status = status;
@@ -186,9 +246,6 @@ impl Kestrel {
             return;
         }
         self.offline = !reachable;
-        if self.offline {
-            self.peers_view = None;
-        }
         if reachable {
             // Let each worker finish shutting down before reusing its keys.
             // Never interrupt a browser login or retry rejected credentials.
@@ -207,34 +264,27 @@ impl Kestrel {
         }
     }
 
-    fn toggle_routing(&mut self) {
-        self.tunnel_attempt += 1;
-        if let Some(task) = self.tunnel.take() {
-            task.abort();
-            self.tunnel_status = None;
+    fn start_routing(&mut self) {
+        if !cfg!(feature = "system-tunnel") || self.tunnel.is_some() {
             return;
         }
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
-        let attempt = self.tunnel_attempt;
-        self.tunnel_status = Some("Starting…".into());
+        let handle = self.handle.clone();
+        self.tunnel_status = None;
         let router = self.router.clone();
         self.tunnel = Some(tokio::spawn(async move {
             let result = router
-                .run(|message| {
-                    handle.update(move |app, _| {
-                        if app.tunnel_attempt == attempt {
-                            app.tunnel_status = Some(message);
-                        }
-                    });
+                .run(|ready| {
+                    handle.change(move |app| app.routed = ready);
                 })
                 .await;
-            handle.update(move |app, _| {
-                if app.tunnel_attempt == attempt {
-                    app.tunnel_status = result.err();
-                    app.tunnel = None;
-                }
+            handle.change(move |app| {
+                app.routed = false;
+                app.tunnel = None;
+                app.tunnel_status = Some(
+                    result
+                        .err()
+                        .unwrap_or_else(|| "System routing was disconnected in macOS.".into()),
+                );
             });
         }));
     }
@@ -244,24 +294,15 @@ impl Kestrel {
             && let Some(task) = self.monitor.take()
         {
             task.abort();
-            if self.tunnel.is_some() {
-                self.toggle_routing();
-            }
+            // The router drops its activation when the last route disappears.
+            self.tunnel_status = None;
             self.offline = false;
         }
     }
 
-    fn clear_peers(&mut self, index: usize) {
+    fn disconnect(&mut self, index: usize) {
         let p = &mut self.profiles[index];
         p.peers = Default::default();
-        if self.peers_view.as_ref().is_some_and(|view| view.id == p.id) {
-            self.peers_view = None;
-        }
-    }
-
-    fn disconnect(&mut self, index: usize) {
-        self.clear_peers(index);
-        let p = &mut self.profiles[index];
         if p.name.is_none() {
             self.profiles.remove(index);
         } else {
@@ -274,8 +315,6 @@ impl Kestrel {
     }
 }
 
-fn browser(tx: &mut Tx, url: &str) -> Option<String> {
-    tx.open_url_redacted(url)
-        .err()
-        .map(|_| "Couldn’t open your browser. Try signing in again.".into())
+fn browser(url: &str) -> Option<String> {
+    (!menu::open_url(url)).then(|| "Couldn’t open your browser. Try signing in again.".into())
 }
