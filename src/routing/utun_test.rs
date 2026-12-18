@@ -70,6 +70,34 @@ async fn utun_round_trip() {
             assert!(reply.ends_with(b"reply"));
             eprintln!("utun {src} -> {dst} and reply OK");
         }
+        // An ordinary TCP service must be able to accept a peer-initiated connection.
+        let listener = tokio::net::TcpListener::bind((local.ipv4, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let tcp = |seq| {
+            PacketBuilder::ipv4(remote.ipv4.octets(), local.ipv4.octets(), 64)
+                .tcp(23456, port, seq, 8192)
+        };
+        let mut syn = vec![];
+        tcp(100).syn().write(&mut syn, &[]).unwrap();
+        incoming.send((1, syn)).unwrap();
+        let reply = rx.recv().await.unwrap();
+        let headers = etherparse::SlicedPacket::from_ip(&reply).unwrap();
+        let Some(etherparse::TransportSlice::Tcp(segment)) = headers.transport else {
+            panic!("expected SYN-ACK")
+        };
+        assert!(segment.syn() && segment.ack());
+        assert_eq!(segment.acknowledgment_number(), 101);
+        let mut ack = vec![];
+        tcp(101)
+            .ack(segment.sequence_number().wrapping_add(1))
+            .write(&mut ack, &[])
+            .unwrap();
+        incoming.send((1, ack)).unwrap();
+        let (_connection, sender) = listener.accept().await.unwrap();
+        assert_eq!(sender.ip(), remote.ipv4);
+        eprintln!("utun TCP accept from {sender} OK");
         tx.send_replace(Topology::default());
     };
     timeout(Duration::from_secs(12), async {
