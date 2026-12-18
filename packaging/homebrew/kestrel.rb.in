@@ -5,6 +5,7 @@ class Kestrel < Formula
   version "@VERSION@"
   sha256 "@SHA256@"
 
+  depends_on "node"
   depends_on arch: :arm64
   depends_on macos: :ventura
 
@@ -19,6 +20,14 @@ class Kestrel < Formula
       system "cargo", "install", *std_cargo_args, "--bins"
     else
       bin.install "kestrel", "kestreld"
+    end
+
+    raycast = share/"kestrel/raycast"
+    cd "integrations/raycast" do
+      raycast.install "assets", "src", "package.json", "package-lock.json", "tsconfig.json"
+    end
+    cd raycast do
+      system "npm", "ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"
     end
   end
 

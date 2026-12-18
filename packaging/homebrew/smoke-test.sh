@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 brew tap-new --no-git "$tap"
-COPYFILE_DISABLE=1 tar -czf "$archive" -C target/release kestrel kestreld
+packaging/homebrew/archive.sh target/release "$archive"
 packaging/homebrew/formula.sh "$version" "$archive" |
   sed -e "s/^class Kestrel </class KestrelSmoke$$ </" -e "s|^  url .*|  url \"file://$archive\"|" \
   > "$(brew --repository "$tap")/Formula/$name.rb"
@@ -27,3 +27,15 @@ for name in kestrel kestreld; do
   cmp "target/release/$name" "$prefix/bin/$name"
   [[ "$("$prefix/bin/$name" --version)" == "$name $version" ]]
 done
+
+# Build from a writable staging directory using only the installed dependencies.
+raycast="$prefix/share/kestrel/raycast"
+mkdir "$dir/stage"
+cp -R "$raycast"/{assets,src,package.json,package-lock.json,tsconfig.json} "$dir/stage"
+ln -s "$raycast/node_modules" "$dir/stage/node_modules"
+(
+  cd "$dir/stage"
+  export HOME="$dir" PATH="$(brew --prefix node)/bin:/usr/bin:/bin"
+  node_modules/.bin/ray build -e dist -o "$dir/dist" -I
+  test -s "$dir/dist/plugin.json"
+)

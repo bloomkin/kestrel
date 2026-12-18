@@ -57,5 +57,5 @@ fi
 
 mkdir -p dist
 archive="kestrel-$version-aarch64-apple-darwin.tar.gz"
-COPYFILE_DISABLE=1 tar -czf "dist/$archive" -C "$signing_dir/bin" kestrel kestreld
+packaging/homebrew/archive.sh "$signing_dir/bin" "dist/$archive"
 (cd dist && shasum -a 256 "$archive" > checksums.txt)
