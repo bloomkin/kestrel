@@ -75,17 +75,19 @@ private final class TunnelHost: NSObject, OSSystemExtensionRequestDelegate {
         guard result == .completed else { return fail("Restart your Mac to finish installing Kestrel’s network extension.") }
         NETunnelProviderManager.loadAllFromPreferences { [weak self] managers, error in
             guard let self, current === self else { return }
-            if let error { return self.fail(error.localizedDescription) }
+            if let error { return self.fail("Couldn’t load VPN configurations. \(error.localizedDescription)") }
             let existing = managers?.first {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID
             }
-            self.configure(existing ?? NETunnelProviderManager())
+            self.configure(existing)
         }
     }
 
-    func configure(_ vpn: NETunnelProviderManager) {
+    func configure(_ existing: NETunnelProviderManager?) {
+        let vpn = existing ?? NETunnelProviderManager()
         manager = vpn
-        if vpn.isEnabled {
+        // A new manager defaults to enabled even before it has a VPN protocol.
+        if existing != nil && vpn.isEnabled {
             return start(vpn.connection)
         }
         let config = NETunnelProviderProtocol()
@@ -96,10 +98,10 @@ private final class TunnelHost: NSObject, OSSystemExtensionRequestDelegate {
         vpn.isEnabled = true
         vpn.saveToPreferences { [weak self] error in
             guard let self, current === self else { return }
-            if let error { return self.fail(error.localizedDescription) }
+            if let error { return self.fail("Couldn’t save the VPN configuration. \(error.localizedDescription)") }
             vpn.loadFromPreferences { [weak self] error in
                 guard let self, current === self else { return }
-                if let error { return self.fail(error.localizedDescription) }
+                if let error { return self.fail("Couldn’t reload the VPN configuration. \(error.localizedDescription)") }
                 self.start(vpn.connection)
             }
         }
@@ -124,7 +126,7 @@ private final class TunnelHost: NSObject, OSSystemExtensionRequestDelegate {
             token = ""
             callback(port, nil)
         } catch {
-            fail(error.localizedDescription)
+            fail("Couldn’t start the VPN. \(error.localizedDescription)")
         }
     }
 }
