@@ -10,6 +10,7 @@ private struct Settings: Decodable {
     let ipv4: String
     let ipv6: String
     let peers: [String]
+    let dnsDomains: [String]
 
     // Restrict both interface addresses and host routes to the Tailscale ranges.
     private func isIPv4(_ value: String) -> Bool {
@@ -41,6 +42,22 @@ private struct Settings: Decodable {
             } else {
                 throw TunnelError.invalidSettings
             }
+        }
+
+        if !dnsDomains.isEmpty {
+            // Only a single valid tailnet label under ts.net may select our resolver.
+            let pattern = #"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net\z"#
+            guard dnsDomains.allSatisfy({ $0.range(of: pattern, options: .regularExpression) != nil }) else {
+                throw TunnelError.invalidSettings
+            }
+            let server = "100.100.100.100"
+            routes4.append(NEIPv4Route(destinationAddress: server, subnetMask: mask))
+            let dns = NEDNSSettings(servers: [server])
+            // Resolve short names across all tailnets without trying them in order.
+            dns.searchDomains = ["kestrel.internal"]
+            dns.matchDomains = dnsDomains + ["kestrel.internal"]
+            dns.matchDomainsNoSearch = true
+            settings.dnsSettings = dns
         }
 
         // Omit an idle family entirely so an empty route list cannot capture traffic.

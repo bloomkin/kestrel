@@ -1,3 +1,5 @@
+pub mod peers;
+
 use crate::{Kestrel, Profile, Status, browser};
 use rune::{Color, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text};
 
@@ -44,6 +46,10 @@ pub(super) fn button(
         .on_press(action)
 }
 
+fn card_color(dark: bool) -> Color {
+    Color::srgb(if dark { 0x2d2736 } else { 0xffffff })
+}
+
 pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
     let dark = cx.system_dark();
     let fg = Color::srgb(if dark { 0xf6f1fa } else { 0x342339 });
@@ -62,6 +68,12 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
     }
     if let Some(names) = &app.names {
         return root.center().child(names.view(fg));
+    }
+    if let Some(view) = &app.peers_view
+        && let Some(profile) = app.profiles.iter().find(|p| p.id == view.id)
+        && matches!(profile.status, Status::Connected { .. })
+    {
+        return view.render(root, profile, fg, cx);
     }
     let add = button("Add Tailnet", fg, true, |app, tx| {
         app.names = Some(crate::names::Names::new());
@@ -111,7 +123,7 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
     if cfg!(feature = "system-tunnel") {
         let active = app.tunnel.is_some();
         let description = app.tunnel_status.as_deref().unwrap_or(
-            "Connect Mac apps to peer IPs and allow incoming traffic permitted by each tailnet.",
+            "Use peer names and IPs in Mac apps. Allow incoming traffic permitted by each tailnet.",
         );
         root = root.child(
             row()
@@ -159,7 +171,7 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             .gap(10.)
             .padding(16.)
             .radius(14.)
-            .fill(Color::srgb(if dark { 0x2d2736 } else { 0xffffff }))
+            .fill(card_color(dark))
             .child(el().w(9.).h(9.).radius(5.).fill(Color::srgb(dot)))
             .child(
                 col()
@@ -191,6 +203,12 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
                     s.save();
                 }));
         } else {
+            if !app.offline && matches!(p.status, Status::Connected { .. }) {
+                card = card.child(button("Peers", fg, false, move |s, tx| {
+                    s.peers_view = Some(peers::View::new(id));
+                    tx.focus("Search peers", true);
+                }));
+            }
             if p.name.is_some() {
                 card = card.child(button("Rename", fg, false, move |s, tx| {
                     s.names = Some(crate::names::Names::rename(i, &s.profiles[i]));
@@ -237,15 +255,17 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
         }
         list = list.child(card);
     }
-    root.child(
-        col()
-            .key("tailnets")
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .scroll(ScrollSpec::default())
-            .child(list),
-    )
+    root.child(scroll_list("tailnets", list))
+}
+
+fn scroll_list(key: &'static str, list: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .scroll(ScrollSpec::default())
+        .child(list)
 }
 
 pub fn scene(s: &mut Kestrel) {

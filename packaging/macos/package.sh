@@ -57,7 +57,8 @@ if [[ "$profile" == debug ]]; then
     mkdir -p "$app/Contents/MacOS"
     install -m 755 target/debug/kestrel "$app/Contents/MacOS/kestrel"
     cp packaging/macos/Info.plist "$app/Contents/Info.plist"
-    plutil -insert CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+    # macOS compares bundle versions before replacing an installed extension.
+    plutil -insert CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Contents/Info.plist"
     plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
     sign_app
     printf 'Built %s\n' "$app"

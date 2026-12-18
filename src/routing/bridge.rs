@@ -126,6 +126,7 @@ pub(super) async fn forward(
     let mut link = LengthDelimitedCodec::builder()
         .max_frame_length(1 << 20)
         .new_framed(stream);
+    let mut applied = Vec::new();
     loop {
         let snapshot = networks.borrow_and_update().clone();
         let plan = Plan::new(&snapshot);
@@ -138,33 +139,38 @@ pub(super) async fn forward(
             &mut settings,
             &serde_json::json!({
                 "ipv4": primary.ipv4, "ipv6": primary.ipv6,
+                "dnsDomains": plan.domains,
                 "peers": plan.routes.keys().collect::<Vec<_>>(),
             }),
         )?;
-        timeout(IO_TIMEOUT, async {
-            link.send(Bytes::from(settings)).await?;
-            // Discard packets from the previous configuration until the new
-            // host routes and source addresses are installed together.
-            while let Some(frame) = link.next().await {
-                match &frame?[..] {
-                    [2] => return Ok(()),
-                    [1, ..] => continue,
-                    _ => return Err(io::ErrorKind::InvalidData.into()),
+        // A rename updates DNS records without resetting the tunnel.
+        if applied != settings {
+            applied = settings;
+            timeout(IO_TIMEOUT, async {
+                link.send(Bytes::copy_from_slice(&applied)).await?;
+                // Discard packets from the previous configuration until the new
+                // host routes and source addresses are installed together.
+                while let Some(frame) = link.next().await {
+                    match &frame?[..] {
+                        [2] => return Ok(()),
+                        [1, ..] => continue,
+                        _ => return Err(io::ErrorKind::InvalidData.into()),
+                    }
                 }
-            }
-            Err(io::Error::from(io::ErrorKind::UnexpectedEof))
-        })
-        .await??;
+                Err(io::Error::from(io::ErrorKind::UnexpectedEof))
+            })
+            .await??;
+        }
         notify(plan.summary());
         loop {
-            tokio::select! {
+            let packet = tokio::select! {
                 _ = networks.changed() => break,
                 frame = link.next() => {
                     let frame = frame.ok_or(io::ErrorKind::UnexpectedEof)??;
                     if frame.first() != Some(&1) { return Err(io::ErrorKind::InvalidData.into()); }
-                    if frame.len() <= tailscale::PacketIo::MTU + 1 {
-                        plan.outbound(&snapshot, frame[1..].to_vec());
-                    }
+                    if frame.len() > tailscale::PacketIo::MTU + 1 { continue; }
+                    let Some(reply) = plan.outbound(&snapshot, frame[1..].to_vec()) else { continue };
+                    reply
                 }
                 received = incoming.recv() => {
                     let (id, mut packet) = match received {
@@ -172,14 +178,14 @@ pub(super) async fn forward(
                         Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => return Ok(()),
                     };
-                    if plan.inbound(&snapshot, id, &mut packet).is_some() {
-                        let mut data = Vec::with_capacity(packet.len() + 1);
-                        data.push(1);
-                        data.extend(packet);
-                        timeout(IO_TIMEOUT, link.send(Bytes::from(data))).await??;
-                    }
+                    if plan.inbound(&snapshot, id, &mut packet).is_none() { continue; }
+                    packet
                 }
-            }
+            };
+            let mut data = Vec::with_capacity(packet.len() + 1);
+            data.push(1);
+            data.extend(packet);
+            timeout(IO_TIMEOUT, link.send(Bytes::from(data))).await??;
         }
     }
 }

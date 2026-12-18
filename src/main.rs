@@ -1,5 +1,6 @@
 mod names;
 mod network;
+mod peers;
 mod profiles;
 mod reachability;
 mod routing;
@@ -21,6 +22,7 @@ struct Kestrel {
     error: Option<String>,
     removing: Option<usize>,
     names: Option<names::Names>,
+    peers_view: Option<ui::peers::View>,
     offline: bool,
     router: routing::Router,
     tunnel: Option<tokio::task::JoinHandle<()>>,
@@ -41,6 +43,7 @@ fn main() {
         }),
         scenes: &[
             ("tailnets", ui::scene),
+            ("peers", ui::peers::scene),
             ("offline", |s| {
                 ui::scene(s);
                 s.offline = true;
@@ -114,16 +117,29 @@ impl Kestrel {
         // A fresh ID per attempt discards queued updates after cancel or retry.
         self.next_id += 1;
         let id = self.next_id;
+        self.clear_peers(index);
         let profile = &mut self.profiles[index];
         let (stop, rx) = oneshot::channel();
         profile.stop = Some(stop);
         profile.id = id;
         profile.status = Status::Connecting;
         profile.enabled = true;
+        let peer_ui = handle.clone();
+        let session = self.router.session(id, move |peers| {
+            peer_ui.update(move |app, _| {
+                if let Some(profile) = app
+                    .profiles
+                    .iter_mut()
+                    .find(|p| p.id == id && p.stop.is_some())
+                {
+                    profile.peers = peers;
+                }
+            });
+        });
         tokio::spawn(network::run(
             profile.keys.clone(),
             profile.device.clone(),
-            self.router.session(id),
+            session,
             rx,
             move |status| {
                 let open = interactive && matches!(status, Status::SignIn(_));
@@ -134,13 +150,18 @@ impl Kestrel {
     }
 
     fn receive(&mut self, id: usize, status: Status, open: bool, tx: &mut Tx) {
-        let Some(p) = self
+        let Some(index) = self
             .profiles
-            .iter_mut()
-            .find(|p| p.id == id && p.stop.is_some())
+            .iter()
+            .position(|p| p.id == id && p.stop.is_some())
         else {
             return;
         };
+        if matches!(status, Status::Failed(_)) {
+            self.clear_peers(index);
+            self.profiles[index].stop = None;
+        }
+        let p = &mut self.profiles[index];
         if let Status::Connected { name, .. } = &status {
             p.name = Some(name.clone());
         }
@@ -148,9 +169,6 @@ impl Kestrel {
             && open
         {
             self.error = browser(tx, url);
-        }
-        if matches!(status, Status::Failed(_)) {
-            p.stop = None;
         }
         let connected = matches!(status, Status::Connected { .. });
         p.status = status;
@@ -164,6 +182,9 @@ impl Kestrel {
             return;
         }
         self.offline = !reachable;
+        if self.offline {
+            self.peers_view = None;
+        }
         if reachable {
             // Require a fresh network map after an outage. Keep in-progress
             // browser authorizations alive and respect manual disconnects.
@@ -220,7 +241,16 @@ impl Kestrel {
         }
     }
 
+    fn clear_peers(&mut self, index: usize) {
+        let p = &mut self.profiles[index];
+        p.peers = Default::default();
+        if self.peers_view.as_ref().is_some_and(|view| view.id == p.id) {
+            self.peers_view = None;
+        }
+    }
+
     fn disconnect(&mut self, index: usize) {
+        self.clear_peers(index);
         let p = &mut self.profiles[index];
         if p.name.is_none() {
             self.profiles.remove(index);

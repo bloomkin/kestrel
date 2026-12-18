@@ -19,10 +19,13 @@ Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it d
 - **Multiple tailnets** — Choose **Add Tailnet**, confirm the device name and sign in through your browser. Repeat for each network. Each tailnet sees this Mac as a separate Tailscale device.
 - **Tailnet names** — Give each network a local name like Personal or Work. Choose **Rename** to change it without signing in again.
 - **Connection management** — See the hostname and Tailscale IP for each connection. Disconnect and reconnect independently. Kestrel restores active connections when you reopen the app.
+- **Peer discovery** — Choose **Peers** on a connected tailnet to search by name or address and see connection status. Click a device name to copy its full DNS name, or click an IP to copy it.
 - **Forget a tailnet** — Disconnect and choose **Forget…** to delete its saved identity from this Mac. To remove the device from the tailnet, use the Tailscale admin console.
 
 ## System routing
 
 In the [signed app](packaging/macos/RELEASING.md#provision-the-system-tunnel), choose **Start VPN** and approve the macOS prompts. You can then use SSH, your browser and other apps with peers’ Tailscale IPs. Incoming connections can reach services listening on this Mac, subject to tailnet policies and the Mac’s firewall. **Stop VPN** stops routing while keeping your tailnets connected.
 
-Kestrel routes individual IPv4 and IPv6 peer addresses. It leaves DNS and the default route alone, skips conflicting addresses and doesn’t route advertised subnets. Start the VPN again after relaunching Kestrel. Plain `cargo run` supports account management only.
+With the VPN running, use a unique MagicDNS name like `ssh user@home-server`. If multiple tailnets have a `home-server`, use the full name from **Peers**, such as `home-server.example.ts.net`. Kestrel answers IPv4 and IPv6 lookups locally for connected tailnets. Other domains keep using your existing DNS servers.
+
+Kestrel routes individual peer addresses, skips conflicting addresses and leaves the default route and advertised subnets alone. Start the VPN again after relaunching Kestrel. Plain `cargo run` supports account management and peer discovery.

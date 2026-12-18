@@ -22,6 +22,8 @@ pub struct Profile {
     #[serde(skip)]
     pub status: Status,
     #[serde(skip)]
+    pub peers: std::sync::Arc<[crate::peers::Peer]>,
+    #[serde(skip)]
     pub stop: Option<oneshot::Sender<()>>,
 }
 

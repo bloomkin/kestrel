@@ -136,7 +136,7 @@ async fn independent_browser_logins() {
             tokio::spawn(run(
                 PersistState::default(),
                 Some("kestrel-test".into()),
-                crate::routing::Router::default().session(1),
+                crate::routing::Router::default().session(1, |_| {}),
                 rx,
                 move |status| {
                     let _ = tx.send(status);
