@@ -28,7 +28,7 @@ jobs:
         run: packaging/homebrew/smoke-test.sh
 
   release:
-    if: github.repository == 'timwedde/kestrel' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'timwedde/kestrel' && github.event.repository.private == false && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: macos-26
     timeout-minutes: 60
