@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 aws-lc-rs = { version = "1", default-features = false }
 clap = { version = "4", features = ["derive"] }
+console = "0.16"
 gethostname = "1"
 url = "2"
 etherparse = "0.19"

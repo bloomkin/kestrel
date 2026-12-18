@@ -1,3 +1,4 @@
+mod output;
 mod protocol;
 
 use clap::{Parser, Subcommand};
@@ -170,47 +171,9 @@ async fn run(cli: Cli) -> io::Result<()> {
         Response::Ok if cli.json => println!("{}", json!({"ok": true})),
         Response::Ok => println!("OK"),
         Response::Status(status) if cli.json => println!("{}", serde_json::to_string(&status)?),
-        Response::Status(status) => {
-            let routing = if status.offline {
-                "offline"
-            } else if status.routed {
-                "routing enabled"
-            } else {
-                "routing disabled"
-            };
-            println!("kestreld {} ({routing})", status.version);
-            if status.tailnets.is_empty() {
-                println!("No tailnets. Run `kestrel add <NAME>` to sign in.");
-            }
-            for t in status.tailnets {
-                print!("{}\t{}\t{} devices", t.name, t.status, t.devices);
-                if let Some(host) = t.host {
-                    print!("\t{host}");
-                }
-                if let Some(ip) = t.ip {
-                    print!("\t{ip}");
-                }
-                if let Some(error) = t.error {
-                    print!("\t{error}");
-                }
-                println!();
-            }
-        }
+        Response::Status(status) => output::status(status),
         Response::Devices(devices) if cli.json => println!("{}", serde_json::to_string(&devices)?),
-        Response::Devices(devices) => {
-            println!("TAILNET\tDEVICE\tIPV4\tIPV6\tSTATUS\tROUTED");
-            for d in devices {
-                let state = match d.online {
-                    Some(true) => "online",
-                    Some(false) => "offline",
-                    None => "unknown",
-                };
-                println!(
-                    "{}\t{}\t{}\t{}\t{state}\t{}",
-                    d.tailnet, d.name, d.ipv4, d.ipv6, d.routed
-                );
-            }
-        }
+        Response::Devices(devices) => output::devices(devices),
         Response::Error(_) | Response::Pending { .. } => unreachable!(),
     }
     Ok(())
