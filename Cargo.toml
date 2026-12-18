@@ -12,7 +12,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tailscale = { git = "https://github.com/timwedde/tailscale-rs", branch = "kestrel" }
 tempfile = "3.27.0"
-tokio = { version = "1.54.2", features = ["net", "rt-multi-thread", "sync", "time", "macros"] }
+tokio = { version = "1.54.2", features = ["io-util", "net", "rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 ts_netmon = { git = "https://github.com/timwedde/tailscale-rs", branch = "kestrel" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -123,6 +123,16 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             Status::Disconnected => ("Disconnected".into(), 0x99939f),
             Status::Failed(reason) => (reason.to_string(), 0xe45463),
         };
+        let sharing = p
+            .ports
+            .entries
+            .iter()
+            .any(|e| e.listening && matches!(e.rule, crate::ports::Rule::Incoming { .. }));
+        let detail = if sharing {
+            format!("{detail}   ·   Sharing")
+        } else {
+            detail
+        };
         let name = p
             .alias
             .as_ref()

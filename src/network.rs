@@ -24,20 +24,24 @@ pub async fn run(
     keys: PersistState,
     hostname: Option<String>,
     stop: oneshot::Receiver<()>,
-    mut notify: impl FnMut(Status),
+    mut notify: impl FnMut(Status, Option<Device>),
 ) {
     let mut config = Config::from(keys);
     config.requested_hostname = hostname;
     config.client_name = Some("Kestrel".into());
     let Ok(device) = Device::new(&config, None).await else {
-        notify(Status::Failed("Couldn’t start Tailscale"));
+        notify(Status::Failed("Couldn’t start Tailscale"), None);
         return;
+    };
+    let mut report = |status| {
+        let session = matches!(status, Status::Connected { .. }).then(|| device.clone());
+        notify(status, session);
     };
     tokio::select! {
         _ = stop => {}
-        error = monitor(&device, &mut notify) => notify(Status::Failed(error)),
+        error = monitor(&device, &mut report) => report(Status::Failed(error)),
     }
-    device.shutdown(Some(Duration::from_secs(5))).await;
+    device.force_shutdown(Some(Duration::from_secs(5))).await;
 }
 
 async fn monitor(device: &Device, notify: &mut impl FnMut(Status)) -> &'static str {
@@ -90,7 +94,7 @@ async fn independent_browser_logins() {
                 PersistState::default(),
                 Some("kestrel-test".into()),
                 rx,
-                move |status| {
+                move |status, _| {
                     let _ = tx.send(status);
                 },
             )),
