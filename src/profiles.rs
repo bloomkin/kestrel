@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io,
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
 };
 use tailscale::keys::PersistState;
@@ -12,13 +12,14 @@ use tokio::sync::watch;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Profile {
-    pub name: Option<String>,
-    pub alias: Option<String>,
-    pub device: Option<String>,
+    pub name: String,
+    pub hostname: String,
     pub keys: PersistState,
     pub enabled: bool,
     #[serde(skip)]
     pub id: usize,
+    #[serde(skip)]
+    pub enrolled: bool,
     #[serde(skip)]
     pub status: Status,
     #[serde(skip)]
@@ -38,22 +39,32 @@ impl Store {
             .mode(0o700)
             .recursive(true)
             .create(dir)?;
+        let meta = dir.symlink_metadata()?;
+        // SAFETY: geteuid has no preconditions.
+        if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+            return Err(io::Error::other(
+                "Kestrel state must be a private directory owned by the daemon",
+            ));
+        }
         let lock = File::open(dir)?;
         lock.try_lock().map_err(io::Error::from)?;
         let path = dir.join("profiles.json");
-        let profiles = match fs::read(&path) {
+        let mut profiles: Vec<Profile> = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid profile data"))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
+        for profile in &mut profiles {
+            profile.enrolled = true;
+        }
         Ok((Self { path, _lock: lock }, profiles))
     }
 
     pub fn save(&self, profiles: &[Profile]) -> io::Result<()> {
         // Never restore abandoned browser logins. NamedTempFile creates a private
         // file in the same directory so replacement is atomic.
-        let saved: Vec<_> = profiles.iter().filter(|p| p.name.is_some()).collect();
+        let saved: Vec<_> = profiles.iter().filter(|p| p.enrolled).collect();
         let mut file = NamedTempFile::new_in(self.path.parent().unwrap())?;
         serde_json::to_writer(&mut file, &saved)?;
         file.as_file().sync_all()?;
@@ -70,19 +81,21 @@ mod tests {
     #[test]
     fn restores_only_enrolled_devices_with_their_own_keys_and_connection_preferences() {
         let dir = tempfile::tempdir().unwrap();
-        let (store, _) = Store::open(dir.path()).unwrap();
-        assert!(Store::open(dir.path()).is_err());
+        let state = dir.path().join("state");
+        let (store, _) = Store::open(&state).unwrap();
+        assert!(Store::open(&state).is_err());
         let profiles = [
             Profile {
-                name: Some("home.ts.net".into()),
-                alias: Some("Personal".into()),
-                device: Some("studio".into()),
+                name: "Personal".into(),
+                hostname: "studio".into(),
+                enrolled: true,
                 enabled: true,
                 ..Default::default()
             },
             Profile::default(),
             Profile {
-                name: Some("work".into()),
+                name: "work".into(),
+                enrolled: true,
                 ..Default::default()
             },
         ];
@@ -92,12 +105,11 @@ mod tests {
             0o600
         );
         drop(store);
-        let (_, restored) = Store::open(dir.path()).unwrap();
+        let (_, restored) = Store::open(&state).unwrap();
         assert_eq!(restored.len(), 2);
         for (loaded, original) in restored.iter().zip([&profiles[0], &profiles[2]]) {
             assert_eq!(loaded.enabled, original.enabled);
-            assert_eq!(loaded.device, original.device);
-            assert_eq!(loaded.alias, original.alias);
+            assert_eq!(loaded.hostname, original.hostname);
             assert!(
                 serde_json::to_vec(&loaded.keys).unwrap()
                     == serde_json::to_vec(&original.keys).unwrap()

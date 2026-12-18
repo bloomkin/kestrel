@@ -2,6 +2,8 @@ mod aliases;
 mod bridge;
 mod dns;
 mod packet;
+#[cfg(test)]
+mod utun_test;
 
 use crate::peers::Peer;
 use std::{
