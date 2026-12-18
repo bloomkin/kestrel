@@ -30,6 +30,19 @@ if [[ "$sign_identity" != "-" ]]; then
     # Ad hoc signatures have no team ID for the hardened runtime's library validation.
     app_flags=("${sign_flags[@]}" --options runtime)
 fi
+configure_bundle() {
+    local plist="$app/Contents/Info.plist"
+    mkdir -p "$app/Contents/Resources"
+    cp packaging/macos/Info.plist "$plist"
+    local icons="$output/Kestrel-icons.plist"
+    xcrun actool --compile "$app/Contents/Resources" --platform macosx --target-device mac \
+        --minimum-deployment-target 12.0 --app-icon Kestrel \
+        --output-partial-info-plist "$icons" assets/icons/Kestrel.icon
+    /usr/libexec/PlistBuddy -c "Merge '$icons'" "$plist"
+    plutil -insert CFBundleVersion -string "$1" "$plist"
+    plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+}
+
 sign_app() {
     if [[ "$sign_identity" != "-" ]]; then
         tunnel_id="io.github.timwedde.kestrel.tunnel"
@@ -56,10 +69,8 @@ if [[ "$profile" == debug ]]; then
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS"
     install -m 755 target/debug/kestrel "$app/Contents/MacOS/kestrel"
-    cp packaging/macos/Info.plist "$app/Contents/Info.plist"
     # macOS compares bundle versions before replacing an installed extension.
-    plutil -insert CFBundleVersion -string "$(git rev-list --count HEAD)" "$app/Contents/Info.plist"
-    plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+    configure_bundle "$(git rev-list --count HEAD)"
     sign_app
     printf 'Built %s\n' "$app"
     exit 0
@@ -101,14 +112,7 @@ install -m 755 "target/$profile/kestrel" "$app/Contents/MacOS/kestrel"
 cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 packaging/macos/dependency-notices.sh "$output" "$app/Contents/Resources"
 plist="$app/Contents/Info.plist"
-cp packaging/macos/Info.plist "$plist"
-icons="$output/Kestrel-icons.plist"
-xcrun actool --compile "$app/Contents/Resources" --platform macosx --target-device mac \
-    --minimum-deployment-target 12.0 --app-icon Kestrel \
-    --output-partial-info-plist "$icons" assets/icons/Kestrel.icon
-/usr/libexec/PlistBuddy -c "Merge '$icons'" "$plist"
-plutil -insert CFBundleVersion -string "$version" "$plist"
-plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+configure_bundle "$version"
 if [[ -n "${SPARKLE_FEED_URL:-}" ]]; then
     plutil -insert SUFeedURL -string "$SPARKLE_FEED_URL" "$plist"
     plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$plist"
