@@ -1,4 +1,11 @@
-import { Action, ActionPanel, Color, Icon, List, openExtensionPreferences } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Color,
+  Icon,
+  List,
+  openExtensionPreferences,
+} from "@raycast/api";
 import { showFailureToast, useLocalStorage } from "@raycast/utils";
 import { useState } from "react";
 import { useSnapshot } from "./kestrel";
@@ -24,7 +31,14 @@ type Device = {
   desktop: boolean | null;
 };
 
-const palette = [Color.Blue, Color.Green, Color.Purple, Color.Magenta, Color.Orange, Color.Yellow];
+const palette = [
+  Color.Blue,
+  Color.Green,
+  Color.Purple,
+  Color.Magenta,
+  Color.Orange,
+  Color.Yellow,
+];
 
 // Raycast tags size to their text. Estimate SF Pro advances in points so
 // narrow letters and wide capitals don't count as equally wide.
@@ -50,7 +64,8 @@ function tailnetBadges(tailnets: string[]) {
   const used = new Set<Color>();
   for (const [i, name] of tailnets.entries()) {
     let index = 0;
-    for (const char of name) index = (index * 31 + char.charCodeAt(0)) % palette.length;
+    for (const char of name)
+      index = (index * 31 + char.charCodeAt(0)) % palette.length;
     if (used.size === palette.length) used.clear();
     while (used.has(palette[index])) index = (index + 1) % palette.length;
     // Finish each inset with a thin space to account for Raycast’s tracking.
@@ -64,7 +79,12 @@ function tailnetBadges(tailnets: string[]) {
   return badges;
 }
 
-function deviceGroups(visible: Device[], history: string[], isPinned: (d: Device) => boolean, searching: boolean) {
+function deviceGroups(
+  visible: Device[],
+  history: string[],
+  isPinned: (d: Device) => boolean,
+  searching: boolean,
+) {
   const pinned = searching ? [] : visible.filter(isPinned);
   const recent: Device[] = [];
   const remaining = new Map(visible.map((d) => [d.id, d]));
@@ -82,14 +102,20 @@ function deviceGroups(visible: Device[], history: string[], isPinned: (d: Device
   // Native sections support both Command-arrow navigation and online-first fuzzy search.
   const devices = [...remaining.values()];
   const sections = [true, null, false]
-    .map((state) => ({ key: String(state), devices: devices.filter((d) => d.online === state) }))
+    .map((state) => ({
+      key: String(state),
+      devices: devices.filter((d) => d.online === state),
+    }))
     .filter((section) => section.devices.length);
   return [
     { key: "pinned", title: "Pinned", devices: pinned },
     { key: "recent", title: "Recent", devices: recent },
     ...sections.map((section, index) => ({
       ...section,
-      title: index === 0 && (pinned.length || recent.length) ? "All Devices" : undefined,
+      title:
+        index === 0 && (pinned.length || recent.length)
+          ? "All Devices"
+          : undefined,
     })),
   ];
 }
@@ -101,7 +127,11 @@ export default function SearchDevices() {
     setValue: setUsers,
     isLoading: loadingUsers,
   } = useLocalStorage<Record<string, string>>("ssh-users", {});
-  const { customizations, isLoading: loadingCustomizations, save: saveCustomization } = useCustomizations();
+  const {
+    customizations,
+    isLoading: loadingCustomizations,
+    save: saveCustomization,
+  } = useCustomizations();
   const {
     value: history = [],
     setValue: setHistory,
@@ -115,12 +145,23 @@ export default function SearchDevices() {
   const title = (d: Device) => customizations[d.id]?.alias || d.name;
   const visible = data
     ?.filter((d) => !filter || d.tailnet === filter)
-    .sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true }));
-  const groups = deviceGroups(visible ?? [], history, (d) => !!customizations[d.id]?.pinned, searching);
+    .sort((a, b) =>
+      title(a).localeCompare(title(b), undefined, { numeric: true }),
+    );
+  const groups = deviceGroups(
+    visible ?? [],
+    history,
+    (d) => !!customizations[d.id]?.pinned,
+    searching,
+  );
   const loading = loadingUsers || loadingCustomizations || loadingHistory;
   const actions = (
     <ActionPanel.Section>
-      <ActionPanel.Submenu title="Filter by Tailnet" icon={Icon.Filter} shortcut={{ modifiers: ["cmd"], key: "t" }}>
+      <ActionPanel.Submenu
+        title="Filter by Tailnet"
+        icon={Icon.Filter}
+        shortcut={{ modifiers: ["cmd"], key: "t" }}
+      >
         {tailnets.map((t) => (
           <Action
             key={t}
@@ -130,7 +171,11 @@ export default function SearchDevices() {
           />
         ))}
       </ActionPanel.Submenu>
-      <Action title="Open Extension Preferences" icon={Icon.Gear} onAction={openExtensionPreferences} />
+      <Action
+        title="Open Extension Preferences"
+        icon={Icon.Gear}
+        onAction={openExtensionPreferences}
+      />
     </ActionPanel.Section>
   );
 
@@ -141,7 +186,11 @@ export default function SearchDevices() {
       isLoading={(!data && !error) || loading}
       searchBarPlaceholder="Search devices…"
       searchBarAccessory={
-        <List.Dropdown tooltip="Filter by Tailnet (⌘T)" value={filter} onChange={setFilter}>
+        <List.Dropdown
+          tooltip="Filter by Tailnet (⌘T)"
+          value={filter}
+          onChange={setFilter}
+        >
           {tailnets.map((t) => (
             <List.Dropdown.Item key={t} title={t || "All Tailnets"} value={t} />
           ))}
@@ -158,21 +207,28 @@ export default function SearchDevices() {
           devices?.length ? (
             <List.Section key={key} title={sectionTitle}>
               {devices.map((device) => {
-                const { id, name, ipv4, ipv6, fqdn, online, routed, tailnet } = device;
+                const { id, name, ipv4, ipv6, fqdn, online, routed, tailnet } =
+                  device;
                 const current = customizations[id];
                 const available = routed && online !== false;
                 const dns = fqdn?.replace(/\.$/, "");
                 const accessories: List.Item.Accessory[] = [];
-                if (searching && current?.pinned) accessories.push({ icon: Icon.Pin, tooltip: "Pinned" });
+                if (searching && current?.pinned)
+                  accessories.push({ icon: Icon.Pin, tooltip: "Pinned" });
                 if (!routed) accessories.push({ text: "No Route" });
                 accessories.push({ text: ipv4, tooltip: dns || name });
                 if (!filter) accessories.push({ tag: badges.get(tailnet)! });
                 async function onUsed() {
                   if (history[0] === id) return;
                   try {
-                    await setHistory([id, ...history.filter((previous) => previous !== id)]);
+                    await setHistory([
+                      id,
+                      ...history.filter((previous) => previous !== id),
+                    ]);
                   } catch (error) {
-                    await showFailureToast(error, { title: "Could Not Save Recent Device" });
+                    await showFailureToast(error, {
+                      title: "Could Not Save Recent Device",
+                    });
                   }
                 }
                 async function save(username?: string) {
@@ -212,7 +268,11 @@ export default function SearchDevices() {
                             content={ipv4}
                             shortcut={{ modifiers: ["ctrl"], key: "2" }}
                           />
-                          <Copy onUsed={onUsed} title="Copy IPv6 Address" content={ipv6} />
+                          <Copy
+                            onUsed={onUsed}
+                            title="Copy IPv6 Address"
+                            content={ipv6}
+                          />
                           {dns && (
                             <Copy
                               onUsed={onUsed}
@@ -228,7 +288,12 @@ export default function SearchDevices() {
                             content={`https://${dns || ipv4}`}
                           />
                         </ActionPanel.Section>
-                        <CustomizeActions id={id} name={name} current={current} save={saveCustomization} />
+                        <CustomizeActions
+                          id={id}
+                          name={name}
+                          current={current}
+                          save={saveCustomization}
+                        />
                         {actions}
                       </ActionPanel>
                     }

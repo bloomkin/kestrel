@@ -14,11 +14,25 @@ export function Copy({ title, content, shortcut, onUsed }: CopyProps) {
     try {
       // Write plain text directly to the macOS pasteboard and leave the list open.
       execFileSync("/usr/bin/pbcopy", { input: content, timeout: 2000 });
-      await Promise.all([onUsed(), showToast({ style: Toast.Style.Success, title: "Copied", message: content })]);
+      await Promise.all([
+        onUsed(),
+        showToast({
+          style: Toast.Style.Success,
+          title: "Copied",
+          message: content,
+        }),
+      ]);
     } catch (error) {
       await showFailureToast(error, { title: "Could Not Copy" });
     }
   }
 
-  return <Action title={title} icon={Icon.Clipboard} shortcut={shortcut} onAction={copy} />;
+  return (
+    <Action
+      title={title}
+      icon={Icon.Clipboard}
+      shortcut={shortcut}
+      onAction={copy}
+    />
+  );
 }

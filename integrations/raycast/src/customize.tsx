@@ -1,4 +1,11 @@
-import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Form,
+  Icon,
+  useNavigation,
+  Keyboard,
+} from "@raycast/api";
 import { useLocalStorage } from "@raycast/utils";
 import { iconOptions } from "./icons";
 
@@ -13,7 +20,10 @@ export function useCustomizations() {
     value: customizations = {},
     setValue,
     isLoading,
-  } = useLocalStorage<Record<string, Customization>>("device-customizations", {});
+  } = useLocalStorage<Record<string, Customization>>(
+    "device-customizations",
+    {},
+  );
 
   async function save(id: string, value: Customization) {
     const next = { ...customizations };
@@ -59,7 +69,11 @@ function CustomizeForm({ id, name, current, save }: Props) {
         defaultValue={current?.alias}
         info="Only shown in Raycast. Leave blank to use the device name."
       />
-      <Form.Dropdown id="icon" title="Icon" defaultValue={current?.icon ?? "automatic"}>
+      <Form.Dropdown
+        id="icon"
+        title="Icon"
+        defaultValue={current?.icon ?? "automatic"}
+      >
         <Form.Dropdown.Item value="automatic" title="Automatic" />
         {iconOptions.map((option) => (
           <Form.Dropdown.Item key={option.value} {...option} />
@@ -82,11 +96,15 @@ export function CustomizeActions(props: Props) {
       <Action.Push
         title="Customize Device…"
         icon={Icon.Pencil}
-        shortcut={{ modifiers: ["cmd"], key: "e" }}
+        shortcut={Keyboard.Shortcut.Common.Edit}
         target={<CustomizeForm {...props} />}
       />
       {(current?.alias || current?.icon) && (
-        <Action title="Reset Alias and Icon" icon={Icon.Undo} onAction={() => save(id, { pinned: current.pinned })} />
+        <Action
+          title="Reset Alias and Icon"
+          icon={Icon.Undo}
+          onAction={() => save(id, { pinned: current.pinned })}
+        />
       )}
     </ActionPanel.Section>
   );

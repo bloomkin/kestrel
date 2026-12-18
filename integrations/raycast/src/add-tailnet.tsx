@@ -1,4 +1,11 @@
-import { Action, ActionPanel, Form, Icon, popToRoot, useNavigation } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Form,
+  Icon,
+  popToRoot,
+  useNavigation,
+} from "@raycast/api";
 import { useState } from "react";
 import { useTailnetAction } from "./kestrel";
 
@@ -6,7 +13,13 @@ export default function AddTailnet() {
   return <TailnetForm standalone />;
 }
 
-export function TailnetForm({ current, standalone }: { current?: string; standalone?: boolean }) {
+export function TailnetForm({
+  current,
+  standalone,
+}: {
+  current?: string;
+  standalone?: boolean;
+}) {
   const { pop } = useNavigation();
   const { run, pending, cancel } = useTailnetAction();
   const [error, setError] = useState<string>();
@@ -48,7 +61,11 @@ export function TailnetForm({ current, standalone }: { current?: string; standal
       />
       {!current && (
         <>
-          <Form.TextField id="hostname" title="Device Name" placeholder="Use this Mac’s hostname" />
+          <Form.TextField
+            id="hostname"
+            title="Device Name"
+            placeholder="Use this Mac’s hostname"
+          />
           <Form.Description
             text={
               pending

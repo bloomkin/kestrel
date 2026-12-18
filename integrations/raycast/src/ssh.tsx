@@ -1,4 +1,13 @@
-import { Action, ActionPanel, closeMainWindow, Form, getPreferenceValues, Icon, useNavigation } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  closeMainWindow,
+  Form,
+  getPreferenceValues,
+  Icon,
+  useNavigation,
+  Keyboard,
+} from "@raycast/api";
 import { runAppleScript, showFailureToast } from "@raycast/utils";
 import { useState } from "react";
 import { Copy } from "./copy";
@@ -13,7 +22,8 @@ const scripts = {
 };
 
 function sshCommand(username: string, address: string) {
-  if (!isIPv4(address) || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(username)) return;
+  if (!isIPv4(address) || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(username))
+    return;
   return `ssh ${username}@${address}`;
 }
 
@@ -52,7 +62,9 @@ function SSHForm({ address, username, save, onUsed }: SSHProps) {
     const user = values.username.trim();
     const command = sshCommand(user, address);
     if (!command) {
-      setError("Enter a username using letters, numbers, underscores, dots or hyphens.");
+      setError(
+        "Enter a username using letters, numbers, underscores, dots or hyphens.",
+      );
       return;
     }
     if (values.remember) await save(user);
@@ -67,7 +79,11 @@ function SSHForm({ address, username, save, onUsed }: SSHProps) {
       navigationTitle={`SSH to ${address}`}
       actions={
         <ActionPanel>
-          <Action.SubmitForm title="Connect" icon={Icon.Terminal} onSubmit={submit} />
+          <Action.SubmitForm
+            title="Connect"
+            icon={Icon.Terminal}
+            onSubmit={submit}
+          />
         </ActionPanel>
       }
     >
@@ -90,7 +106,8 @@ export function SSHActions({
   save,
   available,
 }: Omit<SSHProps, "username"> & { override?: string; available: boolean }) {
-  const username = override || getPreferenceValues<Preferences>().username?.trim() || "root";
+  const username =
+    override || getPreferenceValues<Preferences>().username?.trim() || "root";
   const command = sshCommand(username, address);
   return (
     <>
@@ -105,21 +122,34 @@ export function SSHActions({
       )}
       {available && (
         <Action.Push
-          title="SSH As…"
+          title="SSH as…"
           icon={Icon.Person}
-          shortcut={{ modifiers: ["cmd", "shift"], key: "s" }}
-          target={<SSHForm onUsed={onUsed} address={address} username={username} save={save} />}
+          shortcut={Keyboard.Shortcut.Common.Duplicate}
+          target={
+            <SSHForm
+              onUsed={onUsed}
+              address={address}
+              username={username}
+              save={save}
+            />
+          }
         />
       )}
       {command && (
         <Copy
           onUsed={onUsed}
           title="Copy SSH Command"
-          shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
+          shortcut={Keyboard.Shortcut.Common.Copy}
           content={command}
         />
       )}
-      {override && <Action title="Reset SSH Username" icon={Icon.Undo} onAction={() => save()} />}
+      {override && (
+        <Action
+          title="Reset SSH Username"
+          icon={Icon.Undo}
+          onAction={() => save()}
+        />
+      )}
     </>
   );
 }

@@ -36,6 +36,6 @@ Connect by IP or MagicDNS name from any app. If a short name is ambiguous, use i
 
 Run `cd integrations/raycast && npm ci && npm run dev` and press Control-C once the extension builds. **Add Tailnet** and **Manage Tailnets** use the same local daemon as the CLI.
 
-In Raycast, run **Search Devices** to find peers across all connected tailnets. Press Return to SSH or Command-K for other actions, including **SSH As…**, opening a browser and copying addresses. Choose Terminal, Ghostty or iTerm in extension preferences.
+In Raycast, run **Search Devices** to find peers across all connected tailnets. Press Return to SSH or Command-K for other actions, including **SSH as…**, opening a browser and copying addresses. Choose Terminal, Ghostty or iTerm in extension preferences.
 
 Use Command-E to set a local alias or choose an icon. Command-Shift-P pins a device above the list when the search field is empty. Search matches aliases and original hostnames, with online devices first.

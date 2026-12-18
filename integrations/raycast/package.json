@@ -7,8 +7,10 @@
     "@raycast/utils": "^2.3.3"
   },
   "devDependencies": {
+    "@raycast/eslint-config": "2.2.0",
     "@types/node": "26.6.5",
     "@types/react": "19.3.0",
+    "eslint": "10.17.0",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3"
   },
@@ -91,6 +93,10 @@
   ],
   "scripts": {
     "build": "ray build -e dist -o dist",
-    "dev": "ray develop"
-  }
+    "dev": "ray develop",
+    "lint": "eslint src && prettier --check src",
+    "fix-lint": "eslint src --fix && prettier --write src",
+    "lint:store": "ray lint"
+  },
+  "license": "MIT"
 }

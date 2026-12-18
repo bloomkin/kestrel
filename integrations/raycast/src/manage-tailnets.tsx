@@ -1,4 +1,13 @@
-import { Action, ActionPanel, Alert, Color, confirmAlert, Icon, List } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Alert,
+  Color,
+  confirmAlert,
+  Icon,
+  List,
+  Keyboard,
+} from "@raycast/api";
 import { TailnetForm } from "./add-tailnet";
 import { useSnapshot, useTailnetAction } from "./kestrel";
 
@@ -19,8 +28,12 @@ export default function ManageTailnets() {
     if (
       await confirmAlert({
         title: `Remove “${name}”?`,
-        message: "This disconnects the tailnet and removes its saved sign-in from this Mac.",
-        primaryAction: { title: "Remove", style: Alert.ActionStyle.Destructive },
+        message:
+          "This disconnects the tailnet and removes its saved sign-in from this Mac.",
+        primaryAction: {
+          title: "Remove",
+          style: Alert.ActionStyle.Destructive,
+        },
       })
     )
       await run(["remove", name], "Tailnet Removed");
@@ -30,22 +43,39 @@ export default function ManageTailnets() {
     <Action.Push
       title="Add Tailnet"
       icon={Icon.Plus}
-      shortcut={{ modifiers: ["cmd"], key: "n" }}
+      shortcut={Keyboard.Shortcut.Common.New}
       target={<TailnetForm />}
     />
   );
-  const cancelAction = <Action title="Cancel" icon={Icon.XMarkCircle} onAction={cancel} />;
+  const cancelAction = (
+    <Action title="Cancel" icon={Icon.XMarkCircle} onAction={cancel} />
+  );
   return (
-    <List isLoading={pending || (!data && !error)} searchBarPlaceholder="Search tailnets…">
+    <List
+      isLoading={pending || (!data && !error)}
+      searchBarPlaceholder="Search tailnets…"
+    >
       <List.EmptyView
-        title={error ? "Could Not Load Tailnets" : data?.tailnets.length ? "No Matching Tailnets" : "No Tailnets"}
+        title={
+          error
+            ? "Could Not Load Tailnets"
+            : data?.tailnets.length
+              ? "No Matching Tailnets"
+              : "No Tailnets"
+        }
         description={error}
         actions={<ActionPanel>{pending ? cancelAction : add}</ActionPanel>}
       />
       {data?.tailnets.map(({ name, status, host, ip, devices, error }) => {
         const active = ["connected", "connecting", "sign_in"].includes(status);
         const color =
-          status === "connected" ? Color.Green : error ? Color.Red : active ? Color.Yellow : Color.SecondaryText;
+          status === "connected"
+            ? Color.Green
+            : error
+              ? Color.Red
+              : active
+                ? Color.Yellow
+                : Color.SecondaryText;
         return (
           <List.Item
             key={name}
@@ -62,7 +92,11 @@ export default function ManageTailnets() {
                   cancelAction
                 ) : (
                   <>
-                    <Action.Push title="Rename Tailnet" icon={Icon.Pencil} target={<TailnetForm current={name} />} />
+                    <Action.Push
+                      title="Rename Tailnet"
+                      icon={Icon.Pencil}
+                      target={<TailnetForm current={name} />}
+                    />
                     <Action
                       title={active ? "Disconnect" : "Connect"}
                       icon={Icon.Plug}

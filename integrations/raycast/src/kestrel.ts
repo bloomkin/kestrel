@@ -11,7 +11,8 @@ const execute = promisify(execFile);
 // Raycast does not necessarily inherit the shell's Homebrew PATH.
 function executable() {
   const bins = ["/opt/homebrew/bin", "/usr/local/bin"];
-  if (process.env.HOMEBREW_PREFIX) bins.unshift(join(process.env.HOMEBREW_PREFIX, "bin"));
+  if (process.env.HOMEBREW_PREFIX)
+    bins.unshift(join(process.env.HOMEBREW_PREFIX, "bin"));
   for (const dir of [...bins, ...(process.env.PATH ?? "").split(":")]) {
     if (!isAbsolute(dir)) continue;
     const path = join(dir, "kestrel");
@@ -22,12 +23,15 @@ function executable() {
       continue;
     }
   }
-  throw new Error("Install Kestrel with Homebrew and start the kestreld service.");
+  throw new Error(
+    "Install Kestrel with Homebrew and start the kestreld service.",
+  );
 }
 
 function failure(error: unknown) {
   const stderr = (error as { stderr?: string }).stderr?.trim();
-  if (stderr?.includes("Permission denied")) return "Kestrel requires a local administrator account.";
+  if (stderr?.includes("Permission denied"))
+    return "Kestrel requires a local administrator account.";
   if (stderr?.includes("Cannot connect to kestreld"))
     return "Check that the Kestrel Homebrew service is running as root.";
   return stderr || String(error);
@@ -88,7 +92,9 @@ export function useTailnetAction() {
       if ((error as { code?: number }).code === 130) {
         await showToast({ title: "Cancelled" });
       } else {
-        await showFailureToast(new Error(failure(error)), { title: "Kestrel Command Failed" });
+        await showFailureToast(new Error(failure(error)), {
+          title: "Kestrel Command Failed",
+        });
       }
       return false;
     } finally {
