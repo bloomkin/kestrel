@@ -2,8 +2,10 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
+import hashlib
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,24 @@ tunnel_id = tunnel.stem
 network = "com.apple.developer.networking.networkextension"
 install = "com.apple.developer.system-extension.install"
 provider = "packet-tunnel-provider-systemextension"
+
+
+def signing_certificate():
+    identity = os.environ["MACOS_SIGN_IDENTITY"]
+    identities = subprocess.check_output(
+        ["security", "find-identity", "-v", "-p", "codesigning"], text=True
+    )
+    matches = {
+        fingerprint.upper()
+        for fingerprint, name in re.findall(r'([0-9A-Fa-f]{40}) "([^"]+)"', identities)
+        if identity.upper() == fingerprint.upper() or identity in name
+    }
+    if len(matches) != 1:
+        sys.exit("Set MACOS_SIGN_IDENTITY to a unique Developer ID Application certificate fingerprint")
+    return matches.pop()
+
+
+signer = signing_certificate()
 
 
 def provision(bundle, profile, bundle_id):
@@ -31,6 +51,11 @@ def provision(bundle, profile, bundle_id):
         or not data.get("ProvisionsAllDevices")
     ):
         sys.exit(f"Expected a Developer ID profile for {bundle_id} with the required capabilities")
+    if not any(
+        hashlib.sha1(cert).hexdigest().upper() == signer for cert in data["DeveloperCertificates"]
+    ):
+        sys.exit(f"{profile} does not authorize signing certificate {signer}. "
+                 f"Regenerate the profile for {bundle_id} with the matching Developer ID certificate.")
     shutil.copyfile(path, bundle / "Contents/embedded.provisionprofile")
     return {
         app_id: allowed[app_id],
