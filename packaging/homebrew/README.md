@@ -18,6 +18,10 @@ The Kestrel repository uses these GitHub Actions secrets.
 - `APPLE_NOTARY_KEY_BASE64`, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID` for notarization.
 - `HOMEBREW_TAP_DEPLOY_KEY` for the write-enabled SSH deploy key registered only on `timwedde/homebrew-tap`.
 
+## Local development
+
+On a Mac with a Homebrew `--HEAD` install, Node.js and the boot service already running, use `./scripts/install-dev.sh` to install the working tree directly, including uncommitted changes. This leaves the Homebrew receipt unchanged. It requests sudo for changed executables and restarts the daemon only when its binary changes, briefly interrupting connections. If you enabled Raycast with `kestrel raycast install`, the script also syncs the extension.
+
 ## Local verification
 
 Run `cargo build --locked --release --bins`, then `packaging/homebrew/smoke-test.sh`. This installs a temporary, unlinked copy, checks both binaries and removes the temporary formula. It does not start the daemon.
