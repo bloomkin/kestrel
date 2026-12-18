@@ -20,6 +20,7 @@ function sshCommand(username: string, address: string) {
 async function connect(command: string) {
   const { terminal } = getPreferenceValues<Preferences>();
   try {
+    await closeMainWindow();
     await runAppleScript(
       `on run argv
     set sshCommand to item 1 of argv
@@ -30,7 +31,6 @@ async function connect(command: string) {
     end run`,
       [command],
     );
-    await closeMainWindow();
     return true;
   } catch (error) {
     await showFailureToast(error, { title: `Could not open ${terminal}` });
