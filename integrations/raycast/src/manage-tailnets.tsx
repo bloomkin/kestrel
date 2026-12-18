@@ -62,6 +62,7 @@ export default function ManageTailnets() {
                   cancelAction
                 ) : (
                   <>
+                    <Action.Push title="Rename Tailnet" icon={Icon.Pencil} target={<TailnetForm current={name} />} />
                     <Action
                       title={active ? "Disconnect" : "Connect"}
                       icon={Icon.Plug}
@@ -72,7 +73,6 @@ export default function ManageTailnets() {
                         );
                       }}
                     />
-                    <Action.Push title="Rename Tailnet" icon={Icon.Pencil} target={<TailnetForm current={name} />} />
                     {add}
                     <Action
                       title="Remove Tailnet"
