@@ -25,6 +25,8 @@ Use SSH, browsers and other apps with a peer’s IP or MagicDNS name. If two dev
 
 To install the local Raycast extension, run `cd integrations/raycast && npm ci && npm run dev`. Once it builds, press Control-C. In Raycast, run **Search Devices** to find peers across all connected tailnets. Press Return to SSH or Command-K for other actions, including **SSH As…**, opening a browser and copying addresses. Choose Terminal, Ghostty or iTerm in extension preferences.
 
+Use Command-E to set a local alias or choose an icon. Command-Shift-P pins a device above the list when the search field is empty. Search matches aliases and original hostnames, with online devices first.
+
 For scripts, query the running app directly.
 
 ```sh

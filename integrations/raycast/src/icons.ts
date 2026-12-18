@@ -40,12 +40,7 @@ export const iconOptions = Object.entries(titles).map(([value, title]) => ({
   icon: { source: `devices/${value}.svg`, tintColor: Color.PrimaryText },
 }));
 
-function detect({
-  container,
-  deviceModel,
-  distro,
-  os,
-}: Device): keyof typeof titles {
+function detect({ container, deviceModel, distro, os }: Device): keyof typeof titles {
   if (container) return "cube-outline";
   const model = deviceModel ?? "";
   if (/raspberry pi/i.test(model)) return "raspberry-pi";
@@ -61,39 +56,21 @@ function detect({
 
   const distribution = distro?.toLowerCase().replace(/[ -]/g, "") ?? "";
   if (distribution.startsWith("alpine")) return "alpinelinux";
-  if (distribution === "arch" || distribution.startsWith("archlinux"))
-    return "archlinux";
+  if (distribution === "arch" || distribution.startsWith("archlinux")) return "archlinux";
   if (distribution.startsWith("nixos")) return "nix";
   if (distribution.startsWith("linuxmint")) return "linux-mint";
-  for (const id of [
-    "ubuntu",
-    "debian",
-    "fedora",
-    "centos",
-    "opensuse",
-  ] as const) {
+  for (const id of ["ubuntu", "debian", "fedora", "centos", "opensuse"] as const) {
     if (distribution.startsWith(id)) return id;
   }
   return platform === "linux" ? "linux" : "monitor";
 }
 
 export function deviceIcon(device: Device, override?: string) {
-  const id =
-    override && Object.hasOwn(titles, override) ? override : detect(device);
+  const id = override && Object.hasOwn(titles, override) ? override : detect(device);
   const { online, os, osVersion, distro, deviceModel, container } = device;
-  const tintColor =
-    online === null ? "#E9A323" : online ? Color.Green : Color.SecondaryText;
-  const status =
-    online === null ? "Status unknown" : online ? "Online" : "Offline";
+  const tintColor = online === null ? "#E9A323" : online ? Color.Green : Color.SecondaryText;
+  const status = online === null ? "Status unknown" : online ? "Online" : "Offline";
   const platform = [os, osVersion].filter(Boolean).join(" ");
-  const tooltip = [
-    status,
-    platform,
-    distro,
-    deviceModel,
-    container && "Container",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const tooltip = [status, platform, distro, deviceModel, container && "Container"].filter(Boolean).join(" · ");
   return { value: { source: `devices/${id}.svg`, tintColor }, tooltip };
 }

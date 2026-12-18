@@ -3,6 +3,8 @@ import { useLocalStorage } from "@raycast/utils";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { useEffect, useState } from "react";
+import { CustomizeActions, useCustomizations } from "./customize";
+import { deviceIcon } from "./icons";
 import { Copy } from "./copy";
 import { SSHActions } from "./ssh";
 
@@ -15,6 +17,12 @@ type Device = {
   fqdn: string | null;
   online: boolean | null;
   routed: boolean;
+  os: string;
+  osVersion: string;
+  distro: string;
+  deviceModel: string;
+  container: boolean | null;
+  desktop: boolean | null;
 };
 
 function useDevices() {
@@ -32,7 +40,6 @@ function useDevices() {
         );
         if (stdout !== previous) {
           const data: Device[] = JSON.parse(stdout);
-          data.sort((a, b) => a.name.localeCompare(b.name));
           setSnapshot({ data });
           previous = stdout;
         }
@@ -52,6 +59,22 @@ function useDevices() {
   return snapshot;
 }
 
+const palette = [Color.Blue, Color.Green, Color.Purple, Color.Magenta, Color.Orange, Color.Yellow];
+
+function badgeColors(tailnets: string[]) {
+  const colors = new Map<string, Color>();
+  const used = new Set<Color>();
+  for (const name of tailnets) {
+    let index = 0;
+    for (const char of name) index = (index * 31 + char.charCodeAt(0)) % palette.length;
+    if (used.size === palette.length) used.clear();
+    while (used.has(palette[index])) index = (index + 1) % palette.length;
+    colors.set(name, palette[index]);
+    used.add(palette[index]);
+  }
+  return colors;
+}
+
 export default function SearchDevices() {
   const { data, error } = useDevices();
   const {
@@ -59,10 +82,24 @@ export default function SearchDevices() {
     setValue: setUsers,
     isLoading: loadingUsers,
   } = useLocalStorage<Record<string, string>>("ssh-users", {});
+  const { customizations, isLoading: loadingCustomizations, save: saveCustomization } = useCustomizations();
+  const [searching, setSearching] = useState(false);
   const [selected, setFilter] = useState("");
   const tailnets = ["", ...new Set(data?.map((d) => d.tailnet))].sort();
   const filter = tailnets.includes(selected) ? selected : "";
-  const visible = data?.filter((d) => !filter || d.tailnet === filter);
+  const colors = badgeColors(tailnets.slice(1));
+  const title = (d: Device) => customizations[d.id]?.alias || d.name;
+  const visible = data
+    ?.filter((d) => !filter || d.tailnet === filter)
+    .sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true }));
+  const pinned = (device: Device) => !searching && !!customizations[device.id]?.pinned;
+  const groups = [
+    { key: "pinned", devices: visible?.filter(pinned) },
+    ...[true, null, false].map((state) => ({
+      key: String(state),
+      devices: visible?.filter((d) => !pinned(d) && d.online === state),
+    })),
+  ];
   const actions = (
     <ActionPanel.Section>
       <ActionPanel.Submenu title="Filter by Tailnet" icon={Icon.Filter} shortcut={{ modifiers: ["cmd"], key: "t" }}>
@@ -82,8 +119,9 @@ export default function SearchDevices() {
   return (
     <List
       filtering={{ keepSectionOrder: true }}
-      isLoading={(!data && !error) || loadingUsers}
-      searchBarPlaceholder="Search by name, address, MagicDNS or tailnet…"
+      onSearchTextChange={(text) => setSearching(text.trim().length > 0)}
+      isLoading={(!data && !error) || loadingUsers || loadingCustomizations}
+      searchBarPlaceholder="Search devices…"
       searchBarAccessory={
         <List.Dropdown tooltip="Filter by Tailnet (⌘T)" value={filter} onChange={setFilter}>
           {tailnets.map((t) => (
@@ -98,15 +136,20 @@ export default function SearchDevices() {
         actions={<ActionPanel>{actions}</ActionPanel>}
       />
       {!loadingUsers &&
-        visible &&
-        [true, null, false].map((state) => (
-          <List.Section key={String(state)}>
-            {visible
-              .filter((d) => d.online === state)
-              .map(({ id, name, ipv4, ipv6, fqdn, online, routed, tailnet }) => {
+        !loadingCustomizations &&
+        groups.map(({ key, devices }) =>
+          devices?.length ? (
+            <List.Section key={key} title={key === "pinned" ? "Pinned" : undefined}>
+              {devices.map((device) => {
+                const { id, name, ipv4, ipv6, fqdn, online, routed, tailnet } = device;
+                const current = customizations[id];
                 const available = routed && online !== false;
                 const dns = fqdn?.replace(/\.$/, "");
-                const status = online === null ? "Unknown" : online ? "Online" : "Offline";
+                const accessories: List.Item.Accessory[] = [];
+                if (searching && current?.pinned) accessories.push({ icon: Icon.Pin, tooltip: "Pinned" });
+                if (!routed) accessories.push({ text: "No Route" });
+                accessories.push({ text: ipv4, tooltip: dns || name });
+                if (!filter) accessories.push({ tag: { value: tailnet, color: colors.get(tailnet) } });
                 async function save(username?: string) {
                   const next = { ...users };
                   if (username) next[id] = username;
@@ -117,15 +160,10 @@ export default function SearchDevices() {
                   <List.Item
                     key={id}
                     id={id}
-                    title={name}
-                    subtitle={ipv4}
-                    keywords={[ipv4, ipv6, dns ?? "", tailnet]}
-                    icon={{
-                      tooltip: status,
-                      source: Icon.CircleFilled,
-                      tintColor: online === null ? Color.SecondaryText : online ? Color.Green : Color.Red,
-                    }}
-                    accessories={routed ? [{ text: tailnet }] : [{ text: tailnet }, { text: "No Route" }]}
+                    title={title(device)}
+                    keywords={[name, ipv4, ipv6, dns ?? "", tailnet]}
+                    icon={deviceIcon(device, current?.icon)}
+                    accessories={accessories}
                     actions={
                       <ActionPanel>
                         <SSHActions address={ipv4} override={users[id]} save={save} available={available} />
@@ -133,11 +171,7 @@ export default function SearchDevices() {
                           <Action.OpenInBrowser url={`http://${ipv4}`} shortcut={{ modifiers: ["ctrl"], key: "1" }} />
                         )}
                         <ActionPanel.Section>
-                          <Copy
-                            title="Copy IP Address"
-                            content={ipv4}
-                            shortcut={{ modifiers: ["ctrl"], key: "2" }}
-                          />
+                          <Copy title="Copy IP Address" content={ipv4} shortcut={{ modifiers: ["ctrl"], key: "2" }} />
                           <Copy title="Copy IPv6 Address" content={ipv6} />
                           {dns && (
                             <Copy
@@ -152,14 +186,16 @@ export default function SearchDevices() {
                             content={`https://${dns || ipv4}`}
                           />
                         </ActionPanel.Section>
+                        <CustomizeActions id={id} name={name} current={current} save={saveCustomization} />
                         {actions}
                       </ActionPanel>
                     }
                   />
                 );
               })}
-          </List.Section>
-        ))}
+            </List.Section>
+          ) : null,
+        )}
     </List>
   );
 }
