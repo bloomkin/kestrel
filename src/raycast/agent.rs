@@ -73,9 +73,14 @@ pub(super) fn install(home: &Path, opt: &Path) -> io::Result<()> {
         .arg(file.path()))?;
     unload(&domain)?;
     file.persist(&path)?;
-    run(Command::new("/bin/launchctl")
+    if let Err(error) = run(Command::new("/bin/launchctl")
         .args(["bootstrap", &domain])
         .arg(&path))
+    {
+        fs::remove_file(path)?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub(super) fn uninstall(home: &Path) -> io::Result<()> {

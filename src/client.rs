@@ -1,5 +1,7 @@
 mod output;
 mod protocol;
+#[cfg(target_os = "macos")]
+mod raycast;
 
 use clap::{Parser, Subcommand};
 use protocol::{Request, Response, SOCKET};
@@ -29,6 +31,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Manage the local Raycast extension
+    #[cfg(target_os = "macos")]
+    #[command(subcommand)]
+    Raycast(raycast::Action),
     /// Sign in to a new tailnet in your browser
     Add {
         name: String,
@@ -145,6 +151,8 @@ async fn execute(request: Request) -> io::Result<Response> {
 
 async fn run(cli: Cli) -> io::Result<()> {
     let request = match cli.command {
+        #[cfg(target_os = "macos")]
+        Action::Raycast(action) => return raycast::run(action, cli.json),
         Action::Add { name, hostname } => Request::Add {
             name,
             hostname: hostname.map_or_else(short_hostname, Ok)?,
