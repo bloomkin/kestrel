@@ -88,9 +88,12 @@ function tailnetBadges(tailnets: string[]) {
     for (const char of name) index = (index * 31 + char.charCodeAt(0)) % palette.length;
     if (used.size === palette.length) used.clear();
     while (used.has(palette[index])) index = (index + 1) % palette.length;
-    // A quarter-em space is about 3.8 points in the badge font.
-    const pad = "\u2005".repeat(Math.round((widest - widths[i]) / (2 * 3.8)));
-    badges.set(name, { value: pad + name + pad, color: palette[index] });
+    // Finish each inset with a thin space to account for Raycast’s tracking.
+    const count = Math.round((widest - widths[i]) / (2 * 3.8));
+    const pad = count ? "\u2005".repeat(count - 1) + "\u2009" : "";
+    // Word joiners keep Raycast from trimming the outer spaces.
+    const value = `\u2060${pad}${name}${pad}\u2060`;
+    badges.set(name, { value, color: palette[index] });
     used.add(palette[index]);
   }
   return badges;
