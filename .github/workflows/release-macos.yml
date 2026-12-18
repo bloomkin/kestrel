@@ -51,6 +51,8 @@ jobs:
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_APP_PROFILE_BASE64: ${{ secrets.MACOS_APP_PROFILE_BASE64 }}
+          MACOS_TUNNEL_PROFILE_BASE64: ${{ secrets.MACOS_TUNNEL_PROFILE_BASE64 }}
           SPARKLE_FEED_URL: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download/appcast.xml
         run: |
           set -euo pipefail
@@ -76,7 +78,11 @@ jobs:
             exit 1
           fi
           export MACOS_SIGN_IDENTITY
-          unset MACOS_CERTIFICATE_P12_BASE64 MACOS_CERTIFICATE_PASSWORD
+          export MACOS_APP_PROFILE="$signing_dir/host.provisionprofile"
+          export MACOS_TUNNEL_PROFILE="$signing_dir/tunnel.provisionprofile"
+          printf '%s' "${MACOS_APP_PROFILE_BASE64:?Set the app profile secret}" | base64 --decode > "$MACOS_APP_PROFILE"
+          printf '%s' "${MACOS_TUNNEL_PROFILE_BASE64:?Set the tunnel profile secret}" | base64 --decode > "$MACOS_TUNNEL_PROFILE"
+          unset MACOS_CERTIFICATE_P12_BASE64 MACOS_CERTIFICATE_PASSWORD MACOS_APP_PROFILE_BASE64 MACOS_TUNNEL_PROFILE_BASE64
           # Let dmgbuild and Cargo create normal-permission bundles.
           umask 022
           packaging/macos/package.sh distribution

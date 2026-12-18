@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 profile="${1:-release}"
-if [[ $# -gt 1 || ( "$profile" != release && "$profile" != distribution ) ]]; then
-    echo "Usage: $0 [release|distribution]" >&2
+if [[ $# -gt 1 || ( "$profile" != debug && "$profile" != release && "$profile" != distribution ) ]]; then
+    echo "Usage: $0 [debug|release|distribution]" >&2
     exit 2
 fi
 
@@ -23,11 +23,56 @@ sparkle_sha256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
 sparkle_dir="$output/sparkle-$sparkle_version"
 sign_identity=${MACOS_SIGN_IDENTITY:--}
 
+sign_flags=(--force --sign "$sign_identity")
+app_flags=("${sign_flags[@]}")
+if [[ "$sign_identity" != "-" ]]; then
+    sign_flags+=(--timestamp)
+    # Ad hoc signatures have no team ID for the hardened runtime's library validation.
+    app_flags=("${sign_flags[@]}" --options runtime)
+fi
+sign_app() {
+    if [[ "$sign_identity" != "-" ]]; then
+        tunnel_id="io.github.timwedde.kestrel.tunnel"
+        tunnel="$app/Contents/Library/SystemExtensions/$tunnel_id.systemextension"
+        mkdir -p "$tunnel/Contents/MacOS"
+        xcrun swiftc -swift-version 5 -target arm64-apple-macosx12.0 -O \
+            packaging/macos/tunnel/{Provider,main}.swift -o "$tunnel/Contents/MacOS/$tunnel_id"
+        uv run packaging/macos/tunnel/provision.py "$app" "$tunnel"
+        codesign "${app_flags[@]}" --entitlements "$output/tunnel.entitlements" "$tunnel"
+        app_flags+=(--entitlements "$output/host.entitlements")
+    fi
+    codesign "${app_flags[@]}" "$app"
+    codesign --verify --deep --strict "$app"
+}
+
+if [[ "$profile" == debug ]]; then
+    : "${MACOS_SIGN_IDENTITY:?Set a Developer ID signing identity}"
+    : "${MACOS_APP_PROFILE:?Set the host Developer ID provisioning profile path}"
+    : "${MACOS_TUNNEL_PROFILE:?Set the extension Developer ID provisioning profile path}"
+    [[ "$sign_identity" != "-" ]] || { echo "Debug routing requires a Developer ID signature" >&2; exit 1; }
+    output="$PWD/target/macos-debug"
+    app="$output/Kestrel.app"
+    MACOSX_DEPLOYMENT_TARGET=12.0 CARGO_TARGET_DIR="$PWD/target" cargo build --locked --features system-tunnel
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS"
+    install -m 755 target/debug/kestrel "$app/Contents/MacOS/kestrel"
+    cp packaging/macos/Info.plist "$app/Contents/Info.plist"
+    plutil -insert CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+    plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+    sign_app
+    printf 'Built %s\n' "$app"
+    exit 0
+fi
+
 if [[ -n "${SPARKLE_FEED_URL:-}" || -n "${SPARKLE_PUBLIC_KEY:-}" ]]; then
     : "${SPARKLE_FEED_URL:?Set the Sparkle appcast URL}"
     : "${SPARKLE_PUBLIC_KEY:?Set the Sparkle public key}"
 fi
+build_args=(--locked --profile "$profile")
 if [[ "$sign_identity" != "-" ]]; then
+    build_args+=(--features system-tunnel)
+    : "${MACOS_APP_PROFILE:?Set the host Developer ID provisioning profile path}"
+    : "${MACOS_TUNNEL_PROFILE:?Set the extension Developer ID provisioning profile path}"
     : "${SPARKLE_FEED_URL:?Release bundles require an appcast URL}"
     : "${SPARKLE_PUBLIC_KEY:?Release bundles require the Sparkle public key}"
 fi
@@ -47,7 +92,7 @@ rm -rf "$sparkle_dir"
 mkdir "$sparkle_dir"
 tar -xf "$archive" -C "$sparkle_dir"
 
-MACOSX_DEPLOYMENT_TARGET=12.0 CARGO_TARGET_DIR="$PWD/target" cargo build --locked --profile "$profile"
+MACOSX_DEPLOYMENT_TARGET=12.0 CARGO_TARGET_DIR="$PWD/target" cargo build "${build_args[@]}"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/"{MacOS,Resources,Frameworks}
@@ -74,17 +119,10 @@ sparkle="$framework/Versions/Current"
 # Kestrel is not sandboxed and uses Sparkle's default in-process services.
 rm -rf "$framework/XPCServices" "$sparkle/XPCServices"
 
-sign_flags=(--force --sign "$sign_identity")
-app_flags=("${sign_flags[@]}")
-if [[ "$sign_identity" != "-" ]]; then
-    sign_flags+=(--timestamp)
-    # Ad hoc signatures have no team ID for the hardened runtime's library validation.
-    app_flags=("${sign_flags[@]}" --options runtime)
-fi
-for component in "$sparkle/Autoupdate" "$sparkle/Updater.app" "$framework" "$app"; do
+for component in "$sparkle/Autoupdate" "$sparkle/Updater.app" "$framework"; do
     codesign "${app_flags[@]}" "$component"
 done
-codesign --verify --deep --strict "$app"
+sign_app
 
 background_2x="$PWD/packaging/macos/background@2x.png"
 sips -z 320 560 "$background_2x" --out "$output/background.png"

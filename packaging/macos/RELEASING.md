@@ -13,6 +13,23 @@ packaging/macos/package.sh
 
 The script creates an ad hoc signed `target/macos/Kestrel.app` and `target/macos/Kestrel-<version>-arm64.dmg`. Pass `distribution` to use the release workflow's fat LTO profile. Local builds omit update checks unless both `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_KEY` are set.
 
+Ad hoc builds and ordinary `cargo run` builds omit the system tunnel. To compile and test the host bridge without installing anything, use `cargo test --locked --features system-tunnel`.
+
+## Provision the system tunnel
+
+Register both explicit macOS identifiers with the same Apple Developer team. Enable [Network Extensions](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension) for both, and System Extension installation for the host. Create a Developer ID provisioning profile for each using the release certificate.
+
+| Bundle | Identifier | Local profile path variable |
+| --- | --- | --- |
+| Host | `io.github.timwedde.kestrel` | `MACOS_APP_PROFILE` |
+| Packet tunnel | `io.github.timwedde.kestrel.tunnel` | `MACOS_TUNNEL_PROFILE` |
+
+For a local tunnel test, export both profile paths and `MACOS_SIGN_IDENTITY` (Developer ID Application). Run `packaging/macos/package.sh debug` to build `target/macos-debug/Kestrel.app` without Sparkle or a disk image. The script does not install or launch the app.
+
+For a signed release build, also export `SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_KEY` before running the package script. The script checks both profiles for `packet-tunnel-provider-systemextension` and signs the embedded extension before the app. It uses a team-prefixed macOS app group for the extension’s [Mach service](https://developer.apple.com/forums/thread/776759).
+
+Install the signed app in Applications. Choose **Start VPN** with a connected tailnet and at least one peer. On first connection, approve Kestrel’s network extension in System Settings and allow the VPN configuration when prompted. macOS may require a restart after an extension update.
+
 ## Configure GitHub Actions
 
 The repository must be public before pushing a release tag. Installed copies must be able to download the appcast, DMG, and any delta without signing in. The workflow uses this repository’s GitHub Releases and embeds the feed URL ending in `/releases/latest/download/appcast.xml`.
@@ -22,6 +39,8 @@ Under **Settings → Secrets and variables → Actions**, configure these values
 | Kind | Name | Value |
 | --- | --- | --- |
 | Secret | `MACOS_CERTIFICATE_P12_BASE64` | Base64 of a password-protected Developer ID Application certificate and private key export (`.p12`) |
+| Secret | `MACOS_APP_PROFILE_BASE64` | Base64 of the host Developer ID provisioning profile |
+| Secret | `MACOS_TUNNEL_PROFILE_BASE64` | Base64 of the packet tunnel Developer ID provisioning profile |
 | Secret | `MACOS_CERTIFICATE_PASSWORD` | Password for the export |
 | Secret | `APPLE_NOTARY_KEY_BASE64` | Base64 of an App Store Connect team API private key (`.p8`) |
 | Secret | `APPLE_NOTARY_KEY_ID` | App Store Connect key ID |
