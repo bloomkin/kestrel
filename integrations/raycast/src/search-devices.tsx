@@ -61,18 +61,39 @@ function useDevices() {
 
 const palette = [Color.Blue, Color.Green, Color.Purple, Color.Magenta, Color.Orange, Color.Yellow];
 
-function badgeColors(tailnets: string[]) {
-  const colors = new Map<string, Color>();
+// Raycast tags size to their text. Estimate SF Pro advances in points so
+// narrow letters and wide capitals don't count as equally wide.
+function labelWidth(name: string) {
+  let width = 0;
+  for (const c of name) {
+    if ("Iijl| ".includes(c)) width += 4;
+    else if ("frt1.-".includes(c)) width += 6;
+    else if ("sxz".includes(c)) width += 8;
+    else if ("bdgpqBPRSTYZ023456789".includes(c)) width += 10;
+    else if ("ACDKVX".includes(c)) width += 11;
+    else if ("GHNOQU".includes(c)) width += 12;
+    else if ("MmwW".includes(c)) width += 14;
+    else width += 9;
+  }
+  return width;
+}
+
+function tailnetBadges(tailnets: string[]) {
+  const badges = new Map<string, { value: string; color: Color }>();
+  const widths = tailnets.map(labelWidth);
+  const widest = Math.max(0, ...widths);
   const used = new Set<Color>();
-  for (const name of tailnets) {
+  for (const [i, name] of tailnets.entries()) {
     let index = 0;
     for (const char of name) index = (index * 31 + char.charCodeAt(0)) % palette.length;
     if (used.size === palette.length) used.clear();
     while (used.has(palette[index])) index = (index + 1) % palette.length;
-    colors.set(name, palette[index]);
+    // A quarter-em space is about 3.8 points in the badge font.
+    const pad = "\u2005".repeat(Math.round((widest - widths[i]) / (2 * 3.8)));
+    badges.set(name, { value: pad + name + pad, color: palette[index] });
     used.add(palette[index]);
   }
-  return colors;
+  return badges;
 }
 
 export default function SearchDevices() {
@@ -87,7 +108,7 @@ export default function SearchDevices() {
   const [selected, setFilter] = useState("");
   const tailnets = ["", ...new Set(data?.map((d) => d.tailnet))].sort();
   const filter = tailnets.includes(selected) ? selected : "";
-  const colors = badgeColors(tailnets.slice(1));
+  const badges = tailnetBadges(tailnets.slice(1));
   const title = (d: Device) => customizations[d.id]?.alias || d.name;
   const visible = data
     ?.filter((d) => !filter || d.tailnet === filter)
@@ -149,7 +170,7 @@ export default function SearchDevices() {
                 if (searching && current?.pinned) accessories.push({ icon: Icon.Pin, tooltip: "Pinned" });
                 if (!routed) accessories.push({ text: "No Route" });
                 accessories.push({ text: ipv4, tooltip: dns || name });
-                if (!filter) accessories.push({ tag: { value: tailnet, color: colors.get(tailnet) } });
+                if (!filter) accessories.push({ tag: badges.get(tailnet)! });
                 async function save(username?: string) {
                   const next = { ...users };
                   if (username) next[id] = username;
