@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-35 -71 412 412">
+  <defs>
+    <linearGradient id="crown" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffbada"/>
+      <stop offset="0.333333" stop-color="#ff7eb4"/>
+      <stop offset="0.666667" stop-color="#e02a71"/>
+      <stop offset="1" stop-color="#99134e"/>
+    </linearGradient>
+    <linearGradient id="neck" x1=".3" y1=".1" x2=".7" y2=".8">
+      <stop offset="0" stop-color="#ac114f"/>
+      <stop offset="0.333333" stop-color="#ff559a"/>
+      <stop offset="0.666667" stop-color="#dc266d"/>
+      <stop offset="1" stop-color="#ff8db8"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="1" y1="0" x2=".2" y2="1">
+      <stop offset="0" stop-color="#fff4e8"/>
+      <stop offset="1" stop-color="#ffddd6"/>
+    </linearGradient>
+    <linearGradient id="stripe" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#410f38"/>
+      <stop offset="1" stop-color="#9b1756"/>
+    </linearGradient>
+    <linearGradient id="beak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffadd"/>
+      <stop offset="0.5" stop-color="#ffce58"/>
+      <stop offset="1" stop-color="#f37f25"/>
+    </linearGradient>
+    <radialGradient id="eye" cx=".35" cy=".8" r=".65">
+      <stop stop-color="#a62b68"/>
+      <stop offset=".48" stop-color="#5a0f40"/>
+      <stop offset="1" stop-color="#290825"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2=".28" y2="1">
+      <stop offset="0" stop-color="#2b2838"/>
+      <stop offset="1" stop-color="#17161f"/>
+    </linearGradient>
+  </defs>
+  <rect x="-35" y="-71" width="412" height="412" fill="url(#tile)"/>
+  <path fill="url(#neck)" d="M17 53C88 68 111 2 202 5C261 5 328 49 321 88C338 100 341 131 321 148L315 135C257 135 222 201 237 260C169 214 89 148 8 173Q44 130 93 93Q39 89 17 53Z"/>
+  <path fill="#9d1552" d="M8 173Q86 136 121 143Q158 160 185 214Q80 145 8 173Z"/>
+  <path fill="url(#cream)" d="M119 143C139 81 198 61 253 78L308 92L316 135C257 135 222 201 237 260L177 185Q166 145 237 120Q194 104 119 143Z"/>
+  <path fill="url(#stripe)" d="M177 185C152 141 189 99 250 120Q201 132 177 185Z"/>
+  <path fill="url(#crown)" d="M17 53C88 68 111 2 202 5C261 5 328 49 321 88L301 94Q223 59 164 83Q79 114 33 73Z"/>
+  <path fill="#fff" opacity=".27" d="M32 63C107 63 129 8 199 10Q263 10 293 72Q229 26 132 55Q79 77 32 63Z"/>
+  <path fill="#fff" opacity=".92" d="M114 34Q208 -17 281 42Q204 -7 114 34Z"/>
+  <ellipse cx="196" cy="19" rx="23" ry="5.6" fill="#fff" opacity=".9"/>
+  <path fill="url(#eye)" d="M234 60C212 113 280 128 286 89Z"/>
+  <path fill="#310927" d="M192 47Q249 51 295 88L292 97Q236 59 192 47Z"/>
+  <circle cx="261" cy="83" r="7.5" fill="#fff"/>
+  <path fill="url(#beak)" stroke="#501136" stroke-width="3" d="M277 120Q288 116 296 95Q309 80 321 88C338 100 341 131 321 148Q317 119 277 120Z"/>
+  <path fill="#551431" d="M304 104Q310 95 313 103Q314 106 304 104Z"/>
+  <path fill="#fff" d="M305 90Q316 86 326 107Z"/>
+  <path fill="#541033" d="M276 120Q319 119 321 148L315 135Q308 125 276 120Z"/>
+  <path fill="none" stroke="#ffadd5" stroke-width="9" stroke-linejoin="round" d="M17 53C88 68 111 2 202 5C261 5 328 49 321 88C338 100 341 131 321 148L315 135C257 135 222 201 237 260C169 214 89 148 8 173Q44 130 93 93Q39 89 17 53Z"/>
+</svg>
