@@ -1428,8 +1428,11 @@ dependencies = [
 name = "kestrel"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "etherparse",
  "futures-util",
  "gethostname",
+ "getrandom 0.4.4",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1439,6 +1442,7 @@ dependencies = [
  "tailscale",
  "tempfile",
  "tokio",
+ "tokio-util",
  "ts_netmon",
 ]
 
