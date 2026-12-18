@@ -8,16 +8,16 @@
 
 ## Install
 
-Kestrel is in early development. The current build opens the app but cannot connect to tailnets yet.
-
 1. Follow the [build instructions](packaging/macos/RELEASING.md) to create the installer.
 2. Open the DMG in `target/macos` and drag **Kestrel** into **Applications**.
 3. Open **Kestrel** from Applications.
 
-Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it directly from the repository, use `cargo run --locked --release`.
+Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it directly from the repository, use `cargo run`.
 
-## Planned features
+## Features
 
-- **Simultaneous connections** to personal and work tailnets without switching accounts.
-- **Direct access by IP** to use SSH, open web dashboards and reach other services from your usual apps.
-- **Incoming connections** to share selected services on your Mac with each tailnet independently.
+- **Multiple tailnets** — Choose **Add Tailnet** and sign in through your browser. Repeat for each network. Each tailnet sees this Mac as a separate Tailscale device.
+- **Connection management** — See the hostname and Tailscale IP for each connection. Disconnect and reconnect independently. Kestrel restores active connections when you reopen the app.
+- **Forget a tailnet** — Disconnect and choose **Forget…** to delete its saved identity from this Mac. To remove the device from the tailnet, use the Tailscale admin console.
+
+Kestrel currently connects within the app. System-wide access from Terminal and browsers and forwarding incoming connections to local services are still in development.
