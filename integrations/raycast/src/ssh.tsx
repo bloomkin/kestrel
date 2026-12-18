@@ -1,12 +1,4 @@
-import {
-  Action,
-  ActionPanel,
-  closeMainWindow,
-  Form,
-  getPreferenceValues,
-  Icon,
-  useNavigation,
-} from "@raycast/api";
+import { Action, ActionPanel, closeMainWindow, Form, getPreferenceValues, Icon, useNavigation } from "@raycast/api";
 import { runAppleScript, showFailureToast } from "@raycast/utils";
 import { useState } from "react";
 import { isIPv4 } from "node:net";
@@ -113,7 +105,13 @@ export function SSHActions({
           target={<SSHForm address={address} username={username} save={save} />}
         />
       )}
-      {command && <Action.CopyToClipboard title="Copy SSH Command" content={command} />}
+      {command && (
+        <Action.CopyToClipboard
+          title="Copy SSH Command"
+          shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
+          content={command}
+        />
+      )}
       {override && <Action title="Reset SSH Username" icon={Icon.Undo} onAction={() => save()} />}
     </>
   );

@@ -30,6 +30,7 @@
       "description": "Connect to Kestrel devices or copy their addresses",
       "keywords": [
         "tailscale",
+        "tso",
         "ssh",
         "magicdns"
       ],

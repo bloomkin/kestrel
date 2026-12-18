@@ -97,23 +97,27 @@ export default function SearchDevices() {
                   <ActionPanel>
                     <SSHActions address={ipv4} override={users[id]} save={save} available={available} />
                     {available && (
-                      <Action.OpenInBrowser url={`http://${ipv4}`} shortcut={{ modifiers: ["cmd"], key: "o" }} />
+                      <Action.OpenInBrowser url={`http://${ipv4}`} shortcut={{ modifiers: ["cmd"], key: "1" }} />
                     )}
                     <ActionPanel.Section>
                       <Action.CopyToClipboard
                         title="Copy IP Address"
                         content={ipv4}
-                        shortcut={{ modifiers: ["cmd"], key: "c" }}
+                        shortcut={{ modifiers: ["cmd"], key: "2" }}
                       />
                       <Action.CopyToClipboard title="Copy IPv6 Address" content={ipv6} />
                       {dns && (
                         <Action.CopyToClipboard
                           title="Copy MagicDNS Name"
                           content={dns}
-                          shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
+                          shortcut={{ modifiers: ["cmd"], key: "3" }}
                         />
                       )}
-                      <Action.CopyToClipboard title="Copy HTTPS URL" content={`https://${dns || ipv4}`} />
+                      <Action.CopyToClipboard
+                        title="Copy HTTPS URL"
+                        shortcut={{ modifiers: ["cmd"], key: "4" }}
+                        content={`https://${dns || ipv4}`}
+                      />
                     </ActionPanel.Section>
                     {actions}
                   </ActionPanel>
