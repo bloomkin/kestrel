@@ -1,0 +1,22 @@
+[package]
+name = "kestrel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa", default-features = false, features = ["png", "macos-standard-menus", "metal-backend"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSApplication", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSString", "std"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[profile.distribution]
+inherits = "release"
+lto = "fat"
