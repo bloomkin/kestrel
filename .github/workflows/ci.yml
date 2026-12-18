@@ -10,41 +10,90 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  build:
     runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ruby -c Formula/kestrel.rb
+      - run: test "$(uname -m)" = arm64
       - run: cargo test --locked
       - run: cargo build --locked --release --bins
-      - run: |
-          target/release/kestrel --version
-          test -x target/release/kestreld
+      - name: Test Homebrew install in an isolated tap
+        run: packaging/homebrew/smoke-test.sh
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    if: github.repository == 'timwedde/kestrel' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
     runs-on: macos-26
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Pin Homebrew formula to the tested commit
-        shell: bash
+      - name: Build Apple silicon binaries
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
-          version="$(cargo metadata --locked --format-version 1 --no-deps | jq -r '.packages[0].version')"
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Expected a stable tag matching Cargo.toml (v$version)." >&2
-            exit 1
-          fi
-          sed "s|^  head .*|  url \"ssh://git@github.com/$GITHUB_REPOSITORY.git\", tag: \"$GITHUB_REF_NAME\", revision: \"$(git rev-parse HEAD)\"|" Formula/kestrel.rb > kestrel.rb
-          grep -q '^  url ' kestrel.rb
-          ruby -c kestrel.rb
-      - name: Publish release in this repository
+          test "$(uname -m)" = arm64
+          cargo build --locked --release --bins
+      - name: Sign, notarize and package binaries
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: packaging/homebrew/release.sh
+      - name: Publish the signed archive and checksum
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" kestrel.rb --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/checksums.txt --verify-tag --generate-notes
+
+  homebrew:
+    needs: release
+    runs-on: macos-26
+    timeout-minutes: 10
+    concurrency: kestrel-homebrew
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the public tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: timwedde/homebrew-tap
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Verify the public download and update the formula
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          archive="kestrel-$version-aarch64-apple-darwin.tar.gz"
+          for file in "$archive" checksums.txt; do
+            curl -fsSL --retry 4 --retry-all-errors \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file" -o "$file"
+          done
+          shasum -a 256 -c checksums.txt
+          previous="$(awk -F '"' '/^  version "/ {print $2}' tap/Formula/kestrel.rb)"
+          if [[ -n "$previous" ]] && ruby -e 'exit Gem::Version.new(ARGV[0]) > Gem::Version.new(ARGV[1])' "$previous" "$version"; then
+            echo "Tap already contains a newer Kestrel ($previous)."
+            exit 0
+          fi
+          packaging/homebrew/formula.sh "$version" "$archive" > tap/Formula/kestrel.rb
+          cd tap
+          ruby -c Formula/kestrel.rb
+          git diff --quiet -- Formula/kestrel.rb && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/kestrel.rb
+          git commit -m "Update Kestrel to $version"
+          git push origin HEAD:main

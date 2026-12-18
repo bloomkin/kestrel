@@ -1,45 +1,36 @@
-# Homebrew on macOS
+# Homebrew releases
 
-The repository doubles as a tap. Homebrew builds both binaries from the tap's
-committed `master` branch using the locked Cargo dependencies. For a private
-checkout, configure GitHub SSH access first.
+The [public tap](https://github.com/timwedde/homebrew-tap) contains the installable formula. The source template and release automation live here. The stable package targets Apple silicon on macOS 13 or later. To build the latest development commit, use `brew install --HEAD timwedde/tap/kestrel`.
 
-```sh
-brew tap timwedde/kestrel git@github.com:timwedde/kestrel.git
-brew install --HEAD timwedde/kestrel/kestrel
-brew test timwedde/kestrel/kestrel
-sudo brew services start timwedde/kestrel/kestrel
-```
+## Release a version
 
-For a local build, replace the first command with
-`brew tap timwedde/kestrel "$PWD"` from the repository root. This clones the
-local repository. Uncommitted edits are excluded.
+1. Bump the package version in Cargo.toml and Cargo.lock and commit both.
+2. Tag that commit `vX.Y.Z` and push the commit and tag to origin.
+3. GitHub Actions runs tests, signs both executables with Developer ID, submits them to Apple for notarization and publishes a tarball and SHA-256 checksum to the Kestrel GitHub Release. The Homebrew job checks the anonymous downloads before updating the formula on the tap’s main branch.
 
-The daemon runs as root at boot and keeps state under
-`/Library/Application Support/Kestrel`. Run `kestrel` as a regular macOS admin
-user. To update, stop the service with `sudo brew services stop timwedde/kestrel/kestrel`,
-run `brew update` and `brew upgrade --fetch-HEAD timwedde/kestrel/kestrel`,
-then start it again.
+If publication succeeds but the tap update fails, rerun the failed job. It uses the published archive and skips downgrades. The first successful tagged release adds the stable package to the tap.
 
-## Tagged releases
+## Credentials
 
-Bump the package version in Cargo.toml and Cargo.lock, commit both, and push
-that commit and its matching `vX.Y.Z` tag to origin. CI tests and builds both
-binaries on macOS and attaches a source formula pinned to the tested commit
-to the GitHub release. The release inherits repository visibility. No separate
-tap credentials or signing secrets are needed.
+The Kestrel repository uses these GitHub Actions secrets.
 
-For a pinned install instead of HEAD, use a local tap. Set `tag` to an existing
-release and authenticate GitHub CLI and Git over SSH with repository access.
+- `MACOS_CERTIFICATE_P12_BASE64` and `MACOS_CERTIFICATE_PASSWORD` for signing.
+- `APPLE_NOTARY_KEY_BASE64`, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID` for notarization.
+- `HOMEBREW_TAP_DEPLOY_KEY` for the write-enabled SSH deploy key registered only on `timwedde/homebrew-tap`.
+
+## Local verification
+
+Run `cargo build --locked --release --bins`, then `packaging/homebrew/smoke-test.sh`. This installs a temporary, unlinked copy, checks both binaries and removes the temporary formula. It does not start the daemon.
+
+## Update
+
+Stop the service before upgrading and start it again afterward. This briefly interrupts connectivity, so use a separate access path on remote machines.
 
 ```sh
-tag=v0.1.0
-brew tap-new local/kestrel
-gh release download "$tag" --repo timwedde/kestrel --pattern kestrel.rb \
-  --dir "$(brew --repository local/kestrel)/Formula"
-brew install local/kestrel/kestrel
-sudo brew services start local/kestrel/kestrel
+sudo brew services stop timwedde/tap/kestrel
+brew update
+brew upgrade timwedde/tap/kestrel
+sudo brew services start timwedde/tap/kestrel
 ```
 
-For subsequent releases, repeat the download with `--clobber` and run
-`brew upgrade local/kestrel/kestrel` while the service is stopped.
+For Macs that still use the old `timwedde/kestrel` source tap, Homebrew requires uninstalling the old formula before installing from `timwedde/tap`. Schedule this change with local access. Uninstalling the formula leaves the daemon’s machine identities in `/Library/Application Support/Kestrel`.

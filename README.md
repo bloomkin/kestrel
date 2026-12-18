@@ -8,13 +8,14 @@
 
 ## Install
 
-Install the Homebrew formula and register the system service once. The private tap requires GitHub SSH access. See the [Homebrew guide](packaging/homebrew/README.md) for local builds and upgrades.
+Install the prebuilt CLI and daemon on Apple silicon running macOS 13 or later.
 
 ```sh
-brew tap timwedde/kestrel git@github.com:timwedde/kestrel.git
-brew install --HEAD timwedde/kestrel/kestrel
-sudo brew services start timwedde/kestrel/kestrel
+brew install timwedde/tap/kestrel
+sudo brew services start timwedde/tap/kestrel
 ```
+
+For the latest development build, use `brew install --HEAD timwedde/tap/kestrel`. See the [Homebrew guide](packaging/homebrew/README.md) for upgrades and release details.
 
 ## Connect
 
