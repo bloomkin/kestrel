@@ -111,43 +111,19 @@ impl Router {
                 networks.changed().await.map_err(|_| "No more sessions")?;
                 continue;
             }
-            let connection = bridge::connect();
-            tokio::pin!(connection);
-            let tunnel = loop {
-                tokio::select! {
-                    result = &mut connection => break Some(result?),
-                    _ = networks.changed() => {
-                        if networks.borrow_and_update().plan.routes.forward.is_empty() {
-                            break None;
-                        }
-                    }
+            let started = tokio::time::Instant::now();
+            if let Err(error) =
+                bridge::forward(&mut networks, self.incoming.subscribe(), &mut notify).await
+            {
+                notify(false);
+                if error.kind() == std::io::ErrorKind::PermissionDenied {
+                    return Err(format!(
+                        "System routing requires administrator privileges. {error}"
+                    ));
                 }
-            };
-            if let Some(tunnel) = tunnel {
-                let started = tokio::time::Instant::now();
-                let result = bridge::forward(
-                    tunnel.stream,
-                    &mut networks,
-                    self.incoming.subscribe(),
-                    &mut notify,
-                )
-                .await;
-                // Release the activation before retrying. Authorization and
-                // configuration failures from connect() remain user-visible.
-                #[cfg(feature = "system-tunnel")]
-                drop(tunnel.activation);
-                match result {
-                    Ok(bridge::Exit::Idle) => continue,
-                    Ok(bridge::Exit::Stopped) => return Ok(()),
-                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                        return Err(format!("VPN stopped. {error}"));
-                    }
-                    Err(_) => {
-                        delay = crate::network::retry_delay(delay, Some(started.elapsed()));
-                        notify(false);
-                        tokio::time::sleep(delay).await;
-                    }
-                }
+                delay = crate::network::retry_delay(delay, Some(started.elapsed()));
+                eprintln!("System routing failed. Retrying in {delay:?}. {error}");
+                tokio::time::sleep(delay).await;
             }
         }
     }

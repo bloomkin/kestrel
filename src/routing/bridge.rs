@@ -1,201 +1,148 @@
-use super::Topology;
-use bytes::Bytes;
-use futures_util::{SinkExt, StreamExt};
-use std::{io, time::Duration};
-use tokio::{
-    net::TcpStream,
-    sync::{broadcast, watch},
-    time::timeout,
-};
-use tokio_util::codec::LengthDelimitedCodec;
+use super::{Plan, Topology, dns};
+use crate::dns_config::Resolvers;
+use route_manager::{Route, RouteManager};
+use std::{collections::BTreeSet, io, net::IpAddr, time::Duration};
+use tailscale::PacketIo;
+use tokio::sync::{broadcast, watch};
+use tun_rs::DeviceBuilder;
 
-const IO_TIMEOUT: Duration = Duration::from_secs(10);
-
-pub(super) struct Tunnel {
-    pub stream: TcpStream,
-    #[cfg(feature = "system-tunnel")]
-    pub activation: host::Activation,
+struct HostRoutes {
+    manager: RouteManager,
+    index: u32,
+    installed: BTreeSet<IpAddr>,
 }
 
-#[cfg(not(feature = "system-tunnel"))]
-pub(super) async fn connect() -> Result<Tunnel, String> {
-    Err("System routing requires the signed Kestrel app.".into())
+fn prefix(address: IpAddr) -> u8 {
+    if address.is_ipv4() { 32 } else { 128 }
 }
 
-#[cfg(feature = "system-tunnel")]
-pub(super) use host::connect;
+fn owned_host(route: &Route, index: u32, installed: &BTreeSet<IpAddr>) -> bool {
+    route.if_index() == Some(index)
+        && !route.if_scope()
+        && route.prefix() == prefix(route.destination())
+        && installed.contains(&route.destination())
+}
 
-#[cfg(feature = "system-tunnel")]
-mod host {
-    use super::*;
-    use std::{
-        ffi::{CStr, CString, c_char},
-        sync::Mutex,
-    };
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-        sync::oneshot,
-    };
-
-    unsafe extern "C" {
-        fn kestrel_start_tunnel(
-            port: u16,
-            token: *const c_char,
-            callback: extern "C" fn(u16, *const c_char),
-        );
-        fn kestrel_stop_tunnel(port: u16);
-    }
-
-    type Callback = (u16, oneshot::Sender<Result<(), String>>);
-    static PENDING: Mutex<Option<Callback>> = Mutex::new(None);
-
-    extern "C" fn complete(port: u16, error: *const c_char) {
-        let mut pending = PENDING.lock().unwrap();
-        if let Some((_, tx)) = pending.take_if(|(p, _)| *p == port) {
-            let _ = tx.send(if error.is_null() {
-                Ok(())
-            } else {
-                // Swift keeps this C string alive until the callback returns.
-                Err(unsafe { CStr::from_ptr(error) }
-                    .to_string_lossy()
-                    .into_owned())
-            });
+impl HostRoutes {
+    fn apply(&mut self, plan: &Plan) -> io::Result<()> {
+        let mut wanted: BTreeSet<_> = plan.routes.forward.keys().copied().collect();
+        if !plan.domains.is_empty() {
+            wanted.insert(dns::SERVER.into());
         }
-    }
-
-    pub(in crate::routing) struct Activation(u16);
-    impl Drop for Activation {
-        fn drop(&mut self) {
-            PENDING.lock().unwrap().take_if(|(p, _)| *p == self.0);
-            // The Swift host ignores superseded requests.
-            unsafe { kestrel_stop_tunnel(self.0) };
+        if !self.installed.is_subset(&wanted) {
+            self.remove_except(&wanted)?;
         }
-    }
-
-    pub(in crate::routing) async fn connect() -> Result<Tunnel, String> {
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
-            .await
-            .map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let mut random = [0u8; 32];
-        getrandom::fill(&mut random).map_err(|e| e.to_string())?;
-        let token = CString::new(random.map(|byte| format!("{byte:02x}")).concat()).unwrap();
-        let (tx, rx) = oneshot::channel();
-        *PENDING.lock().unwrap() = Some((port, tx));
-        let activation = Activation(port);
-        // Swift copies token synchronously. No profile keys cross the process boundary.
-        unsafe { kestrel_start_tunnel(port, token.as_ptr(), complete) };
-        timeout(Duration::from_secs(180), rx)
-            .await
-            .map_err(|_| "Timed out waiting for macOS approval.")?
-            .map_err(|_| "VPN request cancelled.")??;
-        let stream = timeout(Duration::from_secs(20), async {
-            loop {
-                let (mut stream, _) = listener.accept().await?;
-                let mut provided = [0; 32];
-                if matches!(
-                    timeout(Duration::from_secs(1), stream.read_exact(&mut provided)).await,
-                    Ok(Ok(_))
-                ) && provided == token.as_bytes()[..32]
-                {
-                    stream.set_nodelay(true)?;
-                    stream.write_all(&token.as_bytes()[32..]).await?;
-                    return Ok::<_, io::Error>(stream);
-                }
+        for address in wanted {
+            if !self.installed.contains(&address) {
+                let route = Route::new(address, prefix(address)).with_if_index(self.index);
+                self.manager.add(&route).map_err(|error| {
+                    io::Error::new(error.kind(), format!("Cannot route {address}. {error}"))
+                })?;
+                self.installed.insert(address);
             }
-        })
-        .await
-        .map_err(|_| "Kestrel’s network extension did not connect.")?
-        .map_err(|e| e.to_string())?;
-        Ok(Tunnel { stream, activation })
+        }
+        Ok(())
+    }
+
+    fn remove_except(&mut self, wanted: &BTreeSet<IpAddr>) -> io::Result<()> {
+        // Darwin deletes unscoped routes by destination. Another VPN may
+        // have replaced one of ours since it was installed.
+        for route in self.manager.list()? {
+            if owned_host(&route, self.index, &self.installed)
+                && !wanted.contains(&route.destination())
+            {
+                self.manager.delete(&route)?;
+            }
+        }
+        self.installed.retain(|address| wanted.contains(address));
+        Ok(())
     }
 }
 
-pub(super) enum Exit {
-    Idle,
-    Stopped,
+impl Drop for HostRoutes {
+    fn drop(&mut self) {
+        if !self.installed.is_empty()
+            && let Err(error) = self.remove_except(&BTreeSet::new())
+        {
+            eprintln!("Failed to remove utun routes. {error}");
+        }
+    }
 }
 
-// One length-prefixed frame per message. The first byte distinguishes settings
-// (0), IP datagrams (1), settings acknowledgements (2) and deliberate stops (3).
 pub(super) async fn forward(
-    stream: TcpStream,
     networks: &mut watch::Receiver<Topology>,
     mut incoming: broadcast::Receiver<(usize, Vec<u8>)>,
     notify: &mut impl FnMut(bool),
-) -> io::Result<Exit> {
-    let mut link = LengthDelimitedCodec::builder()
-        .max_frame_length(1 << 20)
-        .new_framed(stream);
-    let mut applied = Vec::new();
+) -> io::Result<()> {
+    let Some(local) = networks.borrow().plan.primary else {
+        return Ok(());
+    };
+    let device = DeviceBuilder::new()
+        .associate_route(false)
+        .ipv4(local.ipv4, 32, Some(local.ipv4))
+        .ipv6(local.ipv6, 128)
+        .mtu(PacketIo::MTU as u16)
+        .build_async()?;
+    // Tear down resolvers and routes before closing the utun descriptor.
+    let mut routes = HostRoutes {
+        manager: RouteManager::new()?,
+        index: device.if_index()?,
+        installed: BTreeSet::new(),
+    };
+    let mut resolvers = Resolvers::default();
+    let mut buffer = [0; PacketIo::MTU + 1];
     loop {
         let (snapshot, plan) = {
             let state = networks.borrow_and_update();
             (state.networks.clone(), state.plan.clone())
         };
-        if plan.routes.forward.is_empty() {
-            return Ok(Exit::Idle);
+        if plan.primary != Some(local) || plan.routes.forward.is_empty() {
+            return Ok(());
         }
-        let primary = plan.primary.unwrap();
-        let mut settings = vec![0];
-        serde_json::to_writer(
-            &mut settings,
-            &serde_json::json!({
-                "ipv4": primary.ipv4, "ipv6": primary.ipv6,
-                "dnsDomains": plan.domains,
-                "peers": plan.routes.forward.keys().collect::<Vec<_>>(),
-            }),
-        )?;
-        // A rename updates DNS records without resetting the tunnel.
-        if applied != settings {
-            notify(false);
-            applied = settings;
-            let applied_ok = timeout(IO_TIMEOUT, async {
-                link.send(Bytes::copy_from_slice(&applied)).await?;
-                // Discard packets from the previous configuration until the new
-                // host routes and source addresses are installed together.
-                while let Some(frame) = link.next().await {
-                    match &frame?[..] {
-                        [2] => return Ok(true),
-                        [3] => return Ok(false),
-                        [1, ..] => continue,
-                        _ => return Err(io::ErrorKind::InvalidData.into()),
-                    }
-                }
-                Err(io::Error::from(io::ErrorKind::UnexpectedEof))
-            })
-            .await??;
-            if !applied_ok {
-                return Ok(Exit::Stopped);
-            }
-        }
+        routes.apply(&plan)?;
+        resolvers.apply(&plan.domains)?;
         notify(true);
         loop {
             let packet = tokio::select! {
                 _ = networks.changed() => break,
-                frame = link.next() => {
-                    let frame = frame.ok_or(io::ErrorKind::UnexpectedEof)??;
-                    if frame[..] == [3] { return Ok(Exit::Stopped); }
-                    if frame.first() != Some(&1) { return Err(io::ErrorKind::InvalidData.into()); }
-                    if frame.len() > tailscale::PacketIo::MTU + 1 { continue; }
-                    let Some(reply) = plan.outbound(&snapshot, frame[1..].to_vec()) else { continue };
+                size = device.recv(&mut buffer) => {
+                    let size = size?;
+                    if size == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+                    if size > PacketIo::MTU { continue; }
+                    let Some(reply) = plan.outbound(&snapshot, buffer[..size].to_vec()) else { continue };
                     reply
                 }
                 received = incoming.recv() => {
                     let (id, mut packet) = match received {
                         Ok(data) => data,
                         Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => return Ok(Exit::Idle),
+                        Err(broadcast::error::RecvError::Closed) => return Ok(()),
                     };
                     if plan.inbound(&snapshot, id, &mut packet).is_none() { continue; }
                     packet
                 }
             };
-            let mut data = Vec::with_capacity(packet.len() + 1);
-            data.push(1);
-            data.extend(packet);
-            timeout(IO_TIMEOUT, link.send(Bytes::from(data))).await??;
+            tokio::time::timeout(Duration::from_secs(10), device.send(&packet)).await??;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_preserves_replaced_scoped_and_overlapping_routes() {
+        let address = IpAddr::from([100, 64, 0, 0]);
+        let installed = BTreeSet::from([address]);
+        let owned = |route: &Route| owned_host(route, 42, &installed);
+        let host = Route::new(address, 32).with_if_index(42);
+        assert!(owned(&host));
+        assert!(!owned(&host.clone().with_if_index(43)));
+        assert!(!owned(&host.with_if_scope(true)));
+        assert!(!owned(&Route::new(address, 10).with_if_index(42)));
+        assert!(!owned(
+            &Route::new(dns::SERVER.into(), 32).with_if_index(42)
+        ));
     }
 }
