@@ -51,8 +51,6 @@ enum Action {
         #[arg(long)]
         tailnet: Option<String>,
     },
-    /// Show the CLI version
-    Version,
 }
 
 fn short_hostname() -> io::Result<String> {
@@ -157,15 +155,6 @@ async fn run(cli: Cli) -> io::Result<()> {
         Action::Disconnect { name } => Request::Disconnect { name },
         Action::Status => Request::Status,
         Action::Devices { tailnet } => Request::Devices { tailnet },
-        Action::Version => {
-            let version = env!("CARGO_PKG_VERSION");
-            if cli.json {
-                println!("{}", json!({"version": version}));
-            } else {
-                println!("kestrel {version}");
-            }
-            return Ok(());
-        }
     };
     match execute(request).await? {
         Response::Ok if cli.json => println!("{}", json!({"ok": true})),
