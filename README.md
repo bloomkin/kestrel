@@ -34,7 +34,15 @@ Connect by IP or MagicDNS name from any app. If a short name is ambiguous, use i
 
 ## Raycast
 
-Run `cd integrations/raycast && npm ci && npm run dev` and press Control-C once the extension builds. **Add Tailnet** and **Manage Tailnets** use the same local daemon as the CLI.
+Open Raycast and run this once as your login user.
+
+```sh
+kestrel raycast install
+```
+
+Homebrew supplies Node.js and the extension dependencies. A per-user LaunchAgent updates the extension after Homebrew upgrades. If Raycast is closed, the update waits until it’s running. Check progress with `kestrel raycast status`.
+
+**Add Tailnet** and **Manage Tailnets** use the same local daemon as the CLI.
 
 In Raycast, run **Search Devices** to find peers across all connected tailnets. Press Return to SSH or Command-K for other actions, including **SSH as…**, opening a browser and copying addresses. Choose Terminal, Ghostty or iTerm in extension preferences.
 

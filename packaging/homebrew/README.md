@@ -22,6 +22,16 @@ The Kestrel repository uses these GitHub Actions secrets.
 
 Run `cargo build --locked --release --bins`, then `packaging/homebrew/smoke-test.sh`. This installs a temporary, unlinked copy, checks both binaries and removes the temporary formula. It does not start the daemon.
 
+## Raycast
+
+With Raycast running, use `kestrel raycast install` once per macOS account without sudo. This registers a local development extension and installs a user LaunchAgent. The formula installs Node.js and the locked npm dependencies in the Homebrew keg. The CLI stages writable sources in `~/Library/Application Support/Kestrel/Raycast`.
+
+The agent checks at login, when Homebrew changes its `opt` directory and every five minutes to catch missed updates. It exits immediately when the installed build is current or Raycast is closed. Use `kestrel raycast status` to check the last successful build or `kestrel raycast update` to retry immediately. If you removed the extension from Raycast, run `kestrel raycast install` again to register it.
+
+Before uninstalling Kestrel, run `kestrel raycast uninstall` in each account that enabled it. This removes the agent and staged sources. Remove Kestrel under Raycast Settings → Extensions to delete the registration.
+
+For extension development, stop managed updates first. Run `cd integrations/raycast && npm ci && npm run dev` in the checkout. Press Control-C to stop watching.
+
 ## Update
 
 Stop the service before upgrading and start it again afterward. This briefly interrupts connectivity, so use a separate access path on remote machines.
