@@ -1,13 +1,13 @@
 use crate::{Kestrel, Profile, Status, browser};
 use rune::{Color, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text};
 
-fn label(value: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
+pub(super) fn label(value: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
     text(value.into())
         .font(TextStyle::new(size, weight))
         .color(color)
 }
 
-fn button(
+pub(super) fn button(
     title: &'static str,
     color: Color,
     primary: bool,
@@ -60,7 +60,13 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             return root;
         }
     }
-    let add = button("Add Tailnet", fg, true, |app, _| app.add());
+    if let Some(names) = &app.names {
+        return root.center().child(names.view(fg));
+    }
+    let add = button("Add Tailnet", fg, true, |app, tx| {
+        app.names = Some(crate::names::Names::new());
+        tx.focus("Device name", true);
+    });
     if app.profiles.is_empty() {
         let mut welcome = col().center().gap(13.);
         if let Some(mascot) = &app.mascot {
@@ -89,7 +95,16 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             .center_y()
             .gap(12.)
             .child(label("Tailnets", 23., 700., fg))
-            .child(label(format!("{count} connected"), 13., 500., muted))
+            .child(label(
+                if app.offline {
+                    "Tailscale unreachable".into()
+                } else {
+                    format!("{count} connected")
+                },
+                13.,
+                500.,
+                muted,
+            ))
             .child(spacer())
             .child(add),
     );
@@ -98,6 +113,7 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
         let id = p.id;
         let removing = app.removing == Some(id);
         let (detail, dot) = match &p.status {
+            _ if app.offline && p.enabled => ("Offline · Waiting for network…".into(), 0xdc961e),
             Status::Connecting => ("Connecting…".into(), 0xdc961e),
             Status::SignIn(_) => ("Finish signing in in your browser".into(), 0xdc961e),
             Status::Connected { host, ip, .. } => (format!("{host}   ·   {ip}"), 0x28b77c),
@@ -105,8 +121,10 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             Status::Failed(reason) => (reason.to_string(), 0xe45463),
         };
         let name = p
-            .name
-            .clone()
+            .alias
+            .as_ref()
+            .or(p.name.as_ref())
+            .cloned()
             .unwrap_or_else(|| format!("New tailnet {id}"));
         let mut card = row()
             .key(format!("network-{id}"))
@@ -143,9 +161,16 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
                 .child(button("Forget", fg, true, move |s, _| {
                     s.removing = None;
                     s.profiles.remove(i);
+                    s.stop_monitor_if_idle();
                     s.save();
                 }));
         } else {
+            if p.name.is_some() {
+                card = card.child(button("Rename", fg, false, move |s, tx| {
+                    s.names = Some(crate::names::Names::rename(i, &s.profiles[i]));
+                    tx.focus("Tailnet name", true);
+                }));
+            }
             if matches!(p.status, Status::SignIn(_)) {
                 card = card.child(button("Sign In", fg, true, move |s, tx| {
                     if let Status::SignIn(url) = &s.profiles[i].status {
@@ -204,7 +229,9 @@ pub fn scene(s: &mut Kestrel) {
     ] {
         s.profiles.push(Profile {
             id,
+            enabled: true,
             name: Some(name.into()),
+            alias: Some(if id == 1 { "Personal" } else { "Work" }.into()),
             status: Status::Connected {
                 name: name.into(),
                 host: "mac-mini".into(),
@@ -215,6 +242,7 @@ pub fn scene(s: &mut Kestrel) {
     }
     s.profiles.push(Profile {
         id: 3,
+        enabled: true,
         status: Status::SignIn(String::new()),
         ..Default::default()
     });

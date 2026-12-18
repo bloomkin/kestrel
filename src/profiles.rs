@@ -13,6 +13,8 @@ use tokio::sync::oneshot;
 #[derive(Default, Serialize, Deserialize)]
 pub struct Profile {
     pub name: Option<String>,
+    pub alias: Option<String>,
+    pub device: Option<String>,
     pub keys: PersistState,
     pub enabled: bool,
     #[serde(skip)]
@@ -70,7 +72,9 @@ mod tests {
         assert!(Store::open(dir.path()).is_err());
         let profiles = [
             Profile {
-                name: Some("home".into()),
+                name: Some("home.ts.net".into()),
+                alias: Some("Personal".into()),
+                device: Some("studio".into()),
                 enabled: true,
                 ..Default::default()
             },
@@ -90,6 +94,8 @@ mod tests {
         assert_eq!(restored.len(), 2);
         for (loaded, original) in restored.iter().zip([&profiles[0], &profiles[2]]) {
             assert_eq!(loaded.enabled, original.enabled);
+            assert_eq!(loaded.device, original.device);
+            assert_eq!(loaded.alias, original.alias);
             assert!(
                 serde_json::to_vec(&loaded.keys).unwrap()
                     == serde_json::to_vec(&original.keys).unwrap()

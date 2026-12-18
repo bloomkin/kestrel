@@ -20,8 +20,14 @@ pub enum Status {
 }
 
 // Dropping the sender stops only this profile, including during browser login.
-pub async fn run(keys: PersistState, stop: oneshot::Receiver<()>, mut notify: impl FnMut(Status)) {
+pub async fn run(
+    keys: PersistState,
+    hostname: Option<String>,
+    stop: oneshot::Receiver<()>,
+    mut notify: impl FnMut(Status),
+) {
     let mut config = Config::from(keys);
+    config.requested_hostname = hostname;
     config.client_name = Some("Kestrel".into());
     let Ok(device) = Device::new(&config, None).await else {
         notify(Status::Failed("Couldn’t start Tailscale"));
@@ -80,9 +86,14 @@ async fn independent_browser_logins() {
         let (tx, events) = tokio::sync::mpsc::unbounded_channel();
         (
             stop,
-            tokio::spawn(run(PersistState::default(), rx, move |status| {
-                let _ = tx.send(status);
-            })),
+            tokio::spawn(run(
+                PersistState::default(),
+                Some("kestrel-test".into()),
+                rx,
+                move |status| {
+                    let _ = tx.send(status);
+                },
+            )),
             events,
         )
     }

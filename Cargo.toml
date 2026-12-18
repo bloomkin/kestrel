@@ -5,12 +5,15 @@ edition = "2024"
 publish = false
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa", default-features = false, features = ["png", "macos-standard-menus", "metal-backend"] }
+futures-util = "0.3"
+gethostname = "1"
+rune = { git = "https://github.com/anomalyco/rune", rev = "3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa", default-features = false, features = ["text-edit", "png", "macos-standard-menus", "metal-backend"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tailscale = { git = "https://github.com/timwedde/tailscale-rs", branch = "kestrel" }
 tempfile = "3.27.0"
-tokio = { version = "1.54.2", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { version = "1.54.2", features = ["net", "rt-multi-thread", "sync", "time", "macros"] }
+ts_netmon = { git = "https://github.com/timwedde/tailscale-rs", branch = "kestrel" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

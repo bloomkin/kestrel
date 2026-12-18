@@ -1,5 +1,7 @@
+mod names;
 mod network;
 mod profiles;
+mod reachability;
 mod ui;
 mod updater;
 
@@ -17,6 +19,9 @@ struct Kestrel {
     next_id: usize,
     error: Option<String>,
     removing: Option<usize>,
+    names: Option<names::Names>,
+    offline: bool,
+    monitor: Option<tokio::task::JoinHandle<()>>,
 }
 
 fn main() {
@@ -29,7 +34,18 @@ fn main() {
             mascot.wait().expect("decode bundled mascot");
             state.mascot = Some(mascot);
         }),
-        scenes: &[("tailnets", ui::scene)],
+        scenes: &[
+            ("tailnets", ui::scene),
+            ("offline", |s| {
+                ui::scene(s);
+                s.offline = true;
+            }),
+            ("rename", |s| {
+                ui::scene(s);
+                s.names = Some(names::Names::rename(0, &s.profiles[0]));
+            }),
+            ("add", |s| s.names = Some(names::Names::new())),
+        ],
         ..AppSpec::new("Kestrel", (720., 480.), Kestrel::default, ui::view)
     };
     let app = App::new(spec).chrome(Chrome {
@@ -80,15 +96,16 @@ impl Kestrel {
         }
     }
 
-    fn add(&mut self) {
-        self.profiles.push(Profile::default());
-        self.connect(self.profiles.len() - 1, true);
-    }
-
     fn connect(&mut self, index: usize, mut interactive: bool) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
+        if self.monitor.is_none() {
+            let ui = handle.clone();
+            self.monitor = Some(tokio::spawn(reachability::watch(move |reachable| {
+                ui.update(move |app, _| app.network_changed(reachable));
+            })));
+        }
         // A fresh ID per attempt discards queued updates after cancel or retry.
         self.next_id += 1;
         let id = self.next_id;
@@ -98,11 +115,16 @@ impl Kestrel {
         profile.id = id;
         profile.status = Status::Connecting;
         profile.enabled = true;
-        tokio::spawn(network::run(profile.keys.clone(), rx, move |status| {
-            let open = interactive && matches!(status, Status::SignIn(_));
-            interactive = false;
-            handle.update(move |app, tx| app.receive(id, status, open, tx));
-        }));
+        tokio::spawn(network::run(
+            profile.keys.clone(),
+            profile.device.clone(),
+            rx,
+            move |status| {
+                let open = interactive && matches!(status, Status::SignIn(_));
+                interactive = false;
+                handle.update(move |app, tx| app.receive(id, status, open, tx));
+            },
+        ));
     }
 
     fn receive(&mut self, id: usize, status: Status, open: bool, tx: &mut Tx) {
@@ -131,6 +153,32 @@ impl Kestrel {
         }
     }
 
+    fn network_changed(&mut self, reachable: bool) {
+        if self.monitor.is_none() {
+            return;
+        }
+        self.offline = !reachable;
+        if reachable {
+            // Require a fresh network map after an outage. Keep in-progress
+            // browser authorizations alive and respect manual disconnects.
+            for i in 0..self.profiles.len() {
+                let p = &self.profiles[i];
+                if p.enabled && matches!(p.status, Status::Connected { .. } | Status::Failed(_)) {
+                    self.connect(i, p.name.is_none());
+                }
+            }
+        }
+    }
+
+    fn stop_monitor_if_idle(&mut self) {
+        if !self.profiles.iter().any(|p| p.enabled)
+            && let Some(task) = self.monitor.take()
+        {
+            task.abort();
+            self.offline = false;
+        }
+    }
+
     fn disconnect(&mut self, index: usize) {
         let p = &mut self.profiles[index];
         if p.name.is_none() {
@@ -141,6 +189,7 @@ impl Kestrel {
             p.status = Status::Disconnected;
             self.save();
         }
+        self.stop_monitor_if_idle();
     }
 }
 

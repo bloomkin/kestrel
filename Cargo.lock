@@ -1428,6 +1428,8 @@ dependencies = [
 name = "kestrel"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "gethostname",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1437,6 +1439,7 @@ dependencies = [
  "tailscale",
  "tempfile",
  "tokio",
+ "ts_netmon",
 ]
 
 [[package]]
@@ -2045,6 +2048,7 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-devtools",
+ "rune-edit",
  "rune-el",
  "rune-gpu",
  "rune-host",
@@ -2139,12 +2143,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-edit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa#3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-text-types",
+]
+
+[[package]]
 name = "rune-el"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa#3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa"
 dependencies = [
  "procwatch",
  "rune-core",
+ "rune-edit",
  "rune-image",
  "rune-json",
  "rune-layout",
@@ -2359,6 +2374,7 @@ dependencies = [
  "bytemuck",
  "procwatch",
  "rune-core",
+ "rune-edit",
  "rune-el",
  "rune-image",
  "rune-json",
@@ -2394,6 +2410,7 @@ dependencies = [
  "bytemuck",
  "procwatch",
  "rune-core",
+ "rune-edit",
  "rune-el",
  "rune-image",
  "rune-layout",

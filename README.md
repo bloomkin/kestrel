@@ -16,7 +16,8 @@ Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it d
 
 ## Features
 
-- **Multiple tailnets** — Choose **Add Tailnet** and sign in through your browser. Repeat for each network. Each tailnet sees this Mac as a separate Tailscale device.
+- **Multiple tailnets** — Choose **Add Tailnet**, confirm the device name and sign in through your browser. Repeat for each network. Each tailnet sees this Mac as a separate Tailscale device.
+- **Tailnet names** — Give each network a local name like Personal or Work. Choose **Rename** to change it without signing in again.
 - **Connection management** — See the hostname and Tailscale IP for each connection. Disconnect and reconnect independently. Kestrel restores active connections when you reopen the app.
 - **Forget a tailnet** — Disconnect and choose **Forget…** to delete its saved identity from this Mac. To remove the device from the tailnet, use the Tailscale admin console.
 
