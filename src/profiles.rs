@@ -28,6 +28,8 @@ pub struct Profile {
     pub refresh: Option<watch::Sender<()>>,
 }
 
+pub const ALREADY_RUNNING: &str = "Already running. Use `kestrel status` to check connections.";
+
 pub struct Store {
     path: PathBuf,
     _lock: File,
@@ -47,7 +49,12 @@ impl Store {
             ));
         }
         let lock = File::open(dir)?;
-        lock.try_lock().map_err(io::Error::from)?;
+        lock.try_lock().map_err(|error| match error {
+            fs::TryLockError::WouldBlock => {
+                io::Error::new(io::ErrorKind::WouldBlock, ALREADY_RUNNING)
+            }
+            fs::TryLockError::Error(error) => error,
+        })?;
         let path = dir.join("profiles.json");
         let mut profiles: Vec<Profile> = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -83,7 +90,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         let (store, _) = Store::open(&state).unwrap();
-        assert!(Store::open(&state).is_err());
+        assert!(matches!(Store::open(&state), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
         let profiles = [
             Profile {
                 name: "Personal".into(),
