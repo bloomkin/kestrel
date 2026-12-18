@@ -1,8 +1,5 @@
-mod forward;
 mod names;
 mod network;
-mod ports;
-mod ports_ui;
 mod profiles;
 mod reachability;
 mod ui;
@@ -23,7 +20,6 @@ struct Kestrel {
     error: Option<String>,
     removing: Option<usize>,
     names: Option<names::Names>,
-    ports_view: Option<ports_ui::Screen>,
     offline: bool,
     monitor: Option<tokio::task::JoinHandle<()>>,
 }
@@ -32,7 +28,7 @@ fn main() {
     let runtime = Runtime::new().expect("start network runtime");
     let _guard = runtime.enter();
     let spec = AppSpec {
-        min_size: Some((620., 430.)),
+        min_size: Some((540., 360.)),
         setup: Some(|state: &mut Kestrel, wake| {
             let mascot = ImageCache::new(wake).load(&include_bytes!("../assets/mascot.png")[..]);
             mascot.wait().expect("decode bundled mascot");
@@ -40,7 +36,6 @@ fn main() {
         }),
         scenes: &[
             ("tailnets", ui::scene),
-            ("ports", ports::scene),
             ("offline", |s| {
                 ui::scene(s);
                 s.offline = true;
@@ -116,7 +111,6 @@ impl Kestrel {
         let id = self.next_id;
         let profile = &mut self.profiles[index];
         let (stop, rx) = oneshot::channel();
-        profile.ports = ports::Ports::default();
         profile.stop = Some(stop);
         profile.id = id;
         profile.status = Status::Connecting;
@@ -125,22 +119,15 @@ impl Kestrel {
             profile.keys.clone(),
             profile.device.clone(),
             rx,
-            move |status, device| {
+            move |status| {
                 let open = interactive && matches!(status, Status::SignIn(_));
                 interactive = false;
-                handle.update(move |app, tx| app.receive(id, status, device, open, tx));
+                handle.update(move |app, tx| app.receive(id, status, open, tx));
             },
         ));
     }
 
-    fn receive(
-        &mut self,
-        id: usize,
-        status: Status,
-        device: Option<tailscale::Device>,
-        open: bool,
-        tx: &mut Tx,
-    ) {
+    fn receive(&mut self, id: usize, status: Status, open: bool, tx: &mut Tx) {
         let Some(p) = self
             .profiles
             .iter_mut()
@@ -150,9 +137,6 @@ impl Kestrel {
         };
         if let Status::Connected { name, .. } = &status {
             p.name = Some(name.clone());
-            p.ports.device = device;
-        } else {
-            p.ports = ports::Ports::default();
         }
         if let Status::SignIn(url) = &status
             && open
@@ -174,13 +158,7 @@ impl Kestrel {
             return;
         }
         self.offline = !reachable;
-        if !reachable {
-            // The Ports screen is unavailable offline. Do not leave a hidden
-            // listener serving peers over an existing direct connection.
-            for profile in &mut self.profiles {
-                profile.ports = ports::Ports::default();
-            }
-        } else {
+        if reachable {
             // Require a fresh network map after an outage. Keep in-progress
             // browser authorizations alive and respect manual disconnects.
             for i in 0..self.profiles.len() {
@@ -207,7 +185,6 @@ impl Kestrel {
             self.profiles.remove(index);
         } else {
             p.stop = None;
-            p.ports = ports::Ports::default();
             p.enabled = false;
             p.status = Status::Disconnected;
             self.save();

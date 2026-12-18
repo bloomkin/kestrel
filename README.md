@@ -21,9 +21,4 @@ Kestrel requires a Mac with Apple silicon running macOS 12 or later. To run it d
 - **Connection management** — See the hostname and Tailscale IP for each connection. Disconnect and reconnect independently. Kestrel restores active connections when you reopen the app.
 - **Forget a tailnet** — Disconnect and choose **Forget…** to delete its saved identity from this Mac. To remove the device from the tailnet, use the Tailscale admin console.
 
-## TCP forwarding
-
-Open **Ports** on a connected tailnet. Each forward lasts until you stop it, the session disconnects, or Kestrel quits.
-
-- **Outgoing** — Enter a peer’s Tailscale IP and target port. **Test** measures TCP connection time. Choose a free local port and click **Start listener**. For SSH, forward local port `2222` to peer port `22` and run `ssh -p 2222 user@127.0.0.1`. For a web server, forward local port `8080` to its HTTP port and open `http://127.0.0.1:8080`.
-- **Incoming** — Choose a tailnet port and a local service port, then click **Share**. Permitted peers can connect to this Mac’s Tailscale IPv4 address on that tailnet port. The service receives connections from `127.0.0.1`, so only share services that authenticate remote users appropriately.
+Kestrel currently manages tailnet connections within the app. System-wide access from other apps is still in development.

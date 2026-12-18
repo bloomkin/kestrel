@@ -23,8 +23,6 @@ pub struct Profile {
     pub status: Status,
     #[serde(skip)]
     pub stop: Option<oneshot::Sender<()>>,
-    #[serde(skip)]
-    pub ports: crate::ports::Ports,
 }
 
 pub struct Store {

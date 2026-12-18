@@ -1,4 +1,4 @@
-use crate::{Kestrel, Profile, Status, browser, ports_ui};
+use crate::{Kestrel, Profile, Status, browser};
 use rune::{Color, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, spacer, text};
 
 pub(super) fn label(value: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
@@ -63,9 +63,6 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
     if let Some(names) = &app.names {
         return root.center().child(names.view(fg));
     }
-    if app.ports_view.is_some() {
-        return root.child(ports_ui::view(app, fg, dark));
-    }
     let add = button("Add Tailnet", fg, true, |app, tx| {
         app.names = Some(crate::names::Names::new());
         tx.focus("Device name", true);
@@ -123,16 +120,6 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
             Status::Disconnected => ("Disconnected".into(), 0x99939f),
             Status::Failed(reason) => (reason.to_string(), 0xe45463),
         };
-        let sharing = p
-            .ports
-            .entries
-            .iter()
-            .any(|e| e.listening && matches!(e.rule, crate::ports::Rule::Incoming { .. }));
-        let detail = if sharing {
-            format!("{detail}   ·   Sharing")
-        } else {
-            detail
-        };
         let name = p
             .alias
             .as_ref()
@@ -178,11 +165,6 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
                     s.save();
                 }));
         } else {
-            if !app.offline && matches!(p.status, Status::Connected { .. }) {
-                card = card.child(button("Ports", fg, false, move |s, _| {
-                    s.ports_view = Some(ports_ui::Screen::new(i));
-                }));
-            }
             if p.name.is_some() {
                 card = card.child(button("Rename", fg, false, move |s, tx| {
                     s.names = Some(crate::names::Names::rename(i, &s.profiles[i]));
