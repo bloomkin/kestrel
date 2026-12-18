@@ -14,7 +14,7 @@
   },
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "title": "Kestrel",
-  "description": "Search Tailscale devices across Kestrel tailnets.",
+  "description": "Manage Kestrel tailnets and search Tailscale devices. Requires a local administrator account.",
   "icon": "kestrel.png",
   "author": "timwedde",
   "platforms": [
@@ -33,6 +33,26 @@
         "tso",
         "ssh",
         "magicdns"
+      ],
+      "mode": "view"
+    },
+    {
+      "name": "manage-tailnets",
+      "title": "Manage Tailnets",
+      "description": "Connect, disconnect, rename, or remove Kestrel tailnets",
+      "keywords": [
+        "tailscale",
+        "vpn"
+      ],
+      "mode": "view"
+    },
+    {
+      "name": "add-tailnet",
+      "title": "Add Tailnet",
+      "description": "Sign in to a new Tailscale tailnet in your browser",
+      "keywords": [
+        "tailscale",
+        "vpn"
       ],
       "mode": "view"
     }

@@ -1,8 +1,7 @@
 import { Action, ActionPanel, Color, Icon, List, openExtensionPreferences } from "@raycast/api";
 import { showFailureToast, useLocalStorage } from "@raycast/utils";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useSnapshot } from "./kestrel";
 import { CustomizeActions, useCustomizations } from "./customize";
 import { deviceIcon } from "./icons";
 import { Copy } from "./copy";
@@ -24,40 +23,6 @@ type Device = {
   container: boolean | null;
   desktop: boolean | null;
 };
-
-function useDevices() {
-  const [snapshot, setSnapshot] = useState<{ data?: Device[]; error?: string }>({});
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: NodeJS.Timeout;
-    let previous: string | undefined;
-    async function read() {
-      try {
-        const { stdout } = await promisify(execFile)(
-          "/Applications/Kestrel.app/Contents/MacOS/kestrel",
-          ["devices", "--json"],
-          { signal: controller.signal, timeout: 5000, maxBuffer: 8 * 1024 * 1024 },
-        );
-        if (stdout !== previous) {
-          const data: Device[] = JSON.parse(stdout);
-          setSnapshot({ data });
-          previous = stdout;
-        }
-      } catch {
-        if (controller.signal.aborted) return;
-        previous = undefined;
-        setSnapshot({ error: "Open Kestrel in Applications. Search will reconnect automatically." });
-      }
-      if (!controller.signal.aborted) timer = setTimeout(read, 2000);
-    }
-    void read();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
-  return snapshot;
-}
 
 const palette = [Color.Blue, Color.Green, Color.Purple, Color.Magenta, Color.Orange, Color.Yellow];
 
@@ -130,7 +95,7 @@ function deviceGroups(visible: Device[], history: string[], isPinned: (d: Device
 }
 
 export default function SearchDevices() {
-  const { data, error } = useDevices();
+  const { data, error } = useSnapshot<Device[]>("devices");
   const {
     value: users = {},
     setValue: setUsers,
