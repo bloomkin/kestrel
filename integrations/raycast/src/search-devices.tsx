@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Color, Icon, List, openExtensionPreferences } from "@raycast/api";
-import { useLocalStorage } from "@raycast/utils";
+import { showFailureToast, useLocalStorage } from "@raycast/utils";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { useEffect, useState } from "react";
@@ -96,6 +96,37 @@ function tailnetBadges(tailnets: string[]) {
   return badges;
 }
 
+function deviceGroups(visible: Device[], history: string[], isPinned: (d: Device) => boolean, searching: boolean) {
+  // Keep native fuzzy ranking within each connectivity group.
+  if (searching)
+    return [true, null, false].map((state) => ({
+      key: String(state),
+      title: undefined,
+      devices: visible.filter((d) => d.online === state),
+    }));
+
+  const pinned = visible.filter(isPinned);
+  const remaining = new Map(visible.filter((d) => !isPinned(d)).map((d) => [d.id, d]));
+  const recent: Device[] = [];
+  for (const id of history) {
+    const device = remaining.get(id);
+    if (!device) continue;
+    recent.push(device);
+    remaining.delete(id);
+    if (recent.length === 5) break;
+  }
+  const rank = (d: Device) => (d.online === null ? 1 : d.online ? 0 : 2);
+  return [
+    { key: "pinned", title: "Pinned", devices: pinned },
+    { key: "recent", title: "Recent", devices: recent },
+    {
+      key: "all",
+      title: pinned.length || recent.length ? "All Devices" : undefined,
+      devices: [...remaining.values()].sort((a, b) => rank(a) - rank(b)),
+    },
+  ];
+}
+
 export default function SearchDevices() {
   const { data, error } = useDevices();
   const {
@@ -104,6 +135,11 @@ export default function SearchDevices() {
     isLoading: loadingUsers,
   } = useLocalStorage<Record<string, string>>("ssh-users", {});
   const { customizations, isLoading: loadingCustomizations, save: saveCustomization } = useCustomizations();
+  const {
+    value: history = [],
+    setValue: setHistory,
+    isLoading: loadingHistory,
+  } = useLocalStorage<string[]>("recent-devices", []);
   const [searching, setSearching] = useState(false);
   const [selected, setFilter] = useState("");
   const tailnets = ["", ...new Set(data?.map((d) => d.tailnet))].sort();
@@ -113,14 +149,8 @@ export default function SearchDevices() {
   const visible = data
     ?.filter((d) => !filter || d.tailnet === filter)
     .sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true }));
-  const pinned = (device: Device) => !searching && !!customizations[device.id]?.pinned;
-  const groups = [
-    { key: "pinned", devices: visible?.filter(pinned) },
-    ...[true, null, false].map((state) => ({
-      key: String(state),
-      devices: visible?.filter((d) => !pinned(d) && d.online === state),
-    })),
-  ];
+  const groups = deviceGroups(visible ?? [], history, (d) => !!customizations[d.id]?.pinned, searching);
+  const loading = loadingUsers || loadingCustomizations || loadingHistory;
   const actions = (
     <ActionPanel.Section>
       <ActionPanel.Submenu title="Filter by Tailnet" icon={Icon.Filter} shortcut={{ modifiers: ["cmd"], key: "t" }}>
@@ -141,7 +171,7 @@ export default function SearchDevices() {
     <List
       filtering={{ keepSectionOrder: true }}
       onSearchTextChange={(text) => setSearching(text.trim().length > 0)}
-      isLoading={(!data && !error) || loadingUsers || loadingCustomizations}
+      isLoading={(!data && !error) || loading}
       searchBarPlaceholder="Search devices…"
       searchBarAccessory={
         <List.Dropdown tooltip="Filter by Tailnet (⌘T)" value={filter} onChange={setFilter}>
@@ -156,11 +186,10 @@ export default function SearchDevices() {
         description={error}
         actions={<ActionPanel>{actions}</ActionPanel>}
       />
-      {!loadingUsers &&
-        !loadingCustomizations &&
-        groups.map(({ key, devices }) =>
+      {!loading &&
+        groups.map(({ key, title: sectionTitle, devices }) =>
           devices?.length ? (
-            <List.Section key={key} title={key === "pinned" ? "Pinned" : undefined}>
+            <List.Section key={key} title={sectionTitle}>
               {devices.map((device) => {
                 const { id, name, ipv4, ipv6, fqdn, online, routed, tailnet } = device;
                 const current = customizations[id];
@@ -171,6 +200,14 @@ export default function SearchDevices() {
                 if (!routed) accessories.push({ text: "No Route" });
                 accessories.push({ text: ipv4, tooltip: dns || name });
                 if (!filter) accessories.push({ tag: badges.get(tailnet)! });
+                async function onUsed() {
+                  if (history[0] === id) return;
+                  try {
+                    await setHistory([id, ...history.filter((previous) => previous !== id)]);
+                  } catch (error) {
+                    await showFailureToast(error, { title: "Could Not Save Recent Device" });
+                  }
+                }
                 async function save(username?: string) {
                   const next = { ...users };
                   if (username) next[id] = username;
@@ -187,21 +224,38 @@ export default function SearchDevices() {
                     accessories={accessories}
                     actions={
                       <ActionPanel>
-                        <SSHActions address={ipv4} override={users[id]} save={save} available={available} />
+                        <SSHActions
+                          onUsed={onUsed}
+                          address={ipv4}
+                          override={users[id]}
+                          save={save}
+                          available={available}
+                        />
                         {available && (
-                          <Action.OpenInBrowser url={`http://${ipv4}`} shortcut={{ modifiers: ["ctrl"], key: "1" }} />
+                          <Action.OpenInBrowser
+                            onOpen={onUsed}
+                            url={`http://${ipv4}`}
+                            shortcut={{ modifiers: ["ctrl"], key: "1" }}
+                          />
                         )}
                         <ActionPanel.Section>
-                          <Copy title="Copy IP Address" content={ipv4} shortcut={{ modifiers: ["ctrl"], key: "2" }} />
-                          <Copy title="Copy IPv6 Address" content={ipv6} />
+                          <Copy
+                            onUsed={onUsed}
+                            title="Copy IP Address"
+                            content={ipv4}
+                            shortcut={{ modifiers: ["ctrl"], key: "2" }}
+                          />
+                          <Copy onUsed={onUsed} title="Copy IPv6 Address" content={ipv6} />
                           {dns && (
                             <Copy
+                              onUsed={onUsed}
                               title="Copy MagicDNS Name"
                               content={dns}
                               shortcut={{ modifiers: ["ctrl"], key: "3" }}
                             />
                           )}
                           <Copy
+                            onUsed={onUsed}
                             title="Copy HTTPS URL"
                             shortcut={{ modifiers: ["ctrl"], key: "4" }}
                             content={`https://${dns || ipv4}`}

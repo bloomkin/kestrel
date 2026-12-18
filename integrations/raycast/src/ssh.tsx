@@ -39,12 +39,13 @@ async function connect(command: string) {
 }
 
 type SSHProps = {
+  onUsed: () => Promise<void>;
   address: string;
   username: string;
   save: (username?: string) => Promise<void>;
 };
 
-function SSHForm({ address, username, save }: SSHProps) {
+function SSHForm({ address, username, save, onUsed }: SSHProps) {
   const [error, setError] = useState<string>();
   const { pop } = useNavigation();
   async function submit(values: { username: string; remember: boolean }) {
@@ -55,7 +56,10 @@ function SSHForm({ address, username, save }: SSHProps) {
       return;
     }
     if (values.remember) await save(user);
-    if (await connect(command)) pop();
+    if (await connect(command)) {
+      await onUsed();
+      pop();
+    }
   }
 
   return (
@@ -82,6 +86,7 @@ function SSHForm({ address, username, save }: SSHProps) {
 export function SSHActions({
   address,
   override,
+  onUsed,
   save,
   available,
 }: Omit<SSHProps, "username"> & { override?: string; available: boolean }) {
@@ -94,7 +99,7 @@ export function SSHActions({
           title={`SSH as ${username}`}
           icon={Icon.Terminal}
           onAction={async () => {
-            await connect(command);
+            if (await connect(command)) await onUsed();
           }}
         />
       )}
@@ -103,11 +108,12 @@ export function SSHActions({
           title="SSH As…"
           icon={Icon.Person}
           shortcut={{ modifiers: ["cmd", "shift"], key: "s" }}
-          target={<SSHForm address={address} username={username} save={save} />}
+          target={<SSHForm onUsed={onUsed} address={address} username={username} save={save} />}
         />
       )}
       {command && (
         <Copy
+          onUsed={onUsed}
           title="Copy SSH Command"
           shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
           content={command}
