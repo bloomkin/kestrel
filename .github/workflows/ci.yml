@@ -1,4 +1,4 @@
-name: Test and release
+name: Release macOS
 
 on:
   push:
@@ -8,40 +8,24 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  release:
+    if: github.repository == 'timwedde/kestrel' && !github.event.repository.private
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
-      contents: read
+      contents: write
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: test "$(uname -m)" = arm64
+      - name: Verify Apple silicon runner
+        run: test "$(uname -m)" = arm64
       - run: cargo test --locked
       - run: cargo build --locked --release --bins
       - name: Test Homebrew install in an isolated tap
         run: packaging/homebrew/smoke-test.sh
-
-  release:
-    if: github.repository == 'timwedde/kestrel' && github.event.repository.private == false && startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build Apple silicon binaries
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "13.0"
-        run: |
-          test "$(uname -m)" = arm64
-          cargo build --locked --release --bins
       - name: Sign, notarize and package binaries
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
