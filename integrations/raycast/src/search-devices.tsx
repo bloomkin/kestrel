@@ -100,33 +100,32 @@ function tailnetBadges(tailnets: string[]) {
 }
 
 function deviceGroups(visible: Device[], history: string[], isPinned: (d: Device) => boolean, searching: boolean) {
-  // Keep native fuzzy ranking within each connectivity group.
-  if (searching)
-    return [true, null, false].map((state) => ({
-      key: String(state),
-      title: undefined,
-      devices: visible.filter((d) => d.online === state),
-    }));
-
-  const pinned = visible.filter(isPinned);
-  const remaining = new Map(visible.filter((d) => !isPinned(d)).map((d) => [d.id, d]));
+  const pinned = searching ? [] : visible.filter(isPinned);
   const recent: Device[] = [];
-  for (const id of history) {
-    const device = remaining.get(id);
-    if (!device) continue;
-    recent.push(device);
-    remaining.delete(id);
-    if (recent.length === 5) break;
+  const remaining = new Map(visible.map((d) => [d.id, d]));
+  for (const device of pinned) remaining.delete(device.id);
+  if (!searching) {
+    for (const id of history) {
+      const device = remaining.get(id);
+      if (!device) continue;
+      recent.push(device);
+      remaining.delete(id);
+      if (recent.length === 5) break;
+    }
   }
-  const rank = (d: Device) => (d.online === null ? 1 : d.online ? 0 : 2);
+
+  // Native sections support both Command-arrow navigation and online-first fuzzy search.
+  const devices = [...remaining.values()];
+  const sections = [true, null, false]
+    .map((state) => ({ key: String(state), devices: devices.filter((d) => d.online === state) }))
+    .filter((section) => section.devices.length);
   return [
     { key: "pinned", title: "Pinned", devices: pinned },
     { key: "recent", title: "Recent", devices: recent },
-    {
-      key: "all",
-      title: pinned.length || recent.length ? "All Devices" : undefined,
-      devices: [...remaining.values()].sort((a, b) => rank(a) - rank(b)),
-    },
+    ...sections.map((section, index) => ({
+      ...section,
+      title: index === 0 && (pinned.length || recent.length) ? "All Devices" : undefined,
+    })),
   ];
 }
 
