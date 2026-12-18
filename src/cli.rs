@@ -133,6 +133,12 @@ fn devices(app: &Kestrel) -> Value {
                 "ipv6": ipv6,
                 "fqdn": peer.fqdn,
                 "online": peer.online,
+                "os": peer.host.os,
+                "osVersion": peer.host.os_version,
+                "distro": peer.host.distro,
+                "deviceModel": peer.host.device_model,
+                "container": peer.host.container,
+                "desktop": peer.host.desktop,
                 "routed": app.routed && !app.offline && route.is_some(),
             }));
         }
@@ -194,6 +200,7 @@ mod tests {
             name: "server".into(),
             fqdn: None,
             online: None,
+            host: Default::default(),
             ipv4: [100, 64, 0, 2].into(),
             ipv6: "fd7a:115c:a1e0::2".parse().unwrap(),
         }]

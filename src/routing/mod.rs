@@ -364,6 +364,7 @@ mod tests {
             ipv4,
             ipv6: Ipv6Addr::UNSPECIFIED,
             online: None,
+            host: Default::default(),
         };
         let (a, mut first) = mpsc::channel(1);
         let (b, mut second) = mpsc::channel(1);
@@ -465,6 +466,7 @@ mod tests {
                 ipv4: original,
                 ipv6: "fd7a:115c:a1e0::abcd".parse().unwrap(),
                 online: None,
+                host: Default::default(),
             }]),
             outgoing: mpsc::channel(1).0,
         };
