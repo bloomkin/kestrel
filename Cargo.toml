@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "3e3d6b32e1c2fa48f766f497515ac61e8abeb7fa", default-features = false, features = ["png", "macos-standard-menus", "metal-backend"] }
+tailscale = { git = "https://github.com/timwedde/tailscale-rs", branch = "kestrel" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

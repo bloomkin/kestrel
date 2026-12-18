@@ -6,6 +6,9 @@ Generated from Cargo.lock by cargo-about.
 {{{name}}} ({{id}})
 {{#each used_by}}
   {{crate.name}} {{crate.version}}
+  {{#if (eq ../id "MPL-2.0")}}
+  Source available at https://crates.io/api/v1/crates/{{crate.name}}/{{crate.version}}/download
+  {{/if}}
 {{/each}}
 
 {{{text}}}

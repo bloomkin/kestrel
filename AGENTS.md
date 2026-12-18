@@ -6,6 +6,10 @@
 - Use `cargo test --locked` and offscreen scenes for routine verification. A deliberate native launch for visual inspection is fine. Before running an automated batch of native launches, tell the user how many times it will open Kestrel and get their approval, since each launch can steal focus.
 - Keep code concise, readable and modular, clean up duplication and inefficiencies in systems you touch when you come across them.
 
+## Tailscale
+
+Use the `kestrel` branch of `../tailscale-rs` for library changes. Keep them separate from app-specific code so they can be contributed upstream independently. After a fork update is available on GitHub, run `cargo update -p tailscale` here and commit the tested lockfile.
+
 ## Cutting a release
 
 If not otherwise specified by the user, cutting a new release bumps the patch version by one.
