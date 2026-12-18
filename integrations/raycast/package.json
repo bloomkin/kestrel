@@ -1,0 +1,75 @@
+{
+  "name": "kestrel",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  },
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "title": "Kestrel",
+  "description": "Search Tailscale devices across Kestrel tailnets.",
+  "icon": "kestrel.png",
+  "author": "timwedde",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Developer Tools"
+  ],
+  "commands": [
+    {
+      "name": "search-devices",
+      "title": "Search Devices",
+      "description": "Connect to Kestrel devices or copy their addresses",
+      "keywords": [
+        "tailscale",
+        "ssh",
+        "magicdns"
+      ],
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "terminal",
+      "title": "Terminal",
+      "type": "dropdown",
+      "description": "Terminal for SSH connections",
+      "required": true,
+      "default": "Terminal",
+      "data": [
+        {
+          "value": "Terminal",
+          "title": "Terminal"
+        },
+        {
+          "value": "Ghostty",
+          "title": "Ghostty"
+        },
+        {
+          "value": "iTerm",
+          "title": "iTerm"
+        }
+      ]
+    },
+    {
+      "name": "username",
+      "type": "textfield",
+      "title": "Default SSH Username",
+      "description": "Username for devices without a saved override",
+      "required": false,
+      "default": "root"
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist -o dist",
+    "dev": "ray develop"
+  }
+}
