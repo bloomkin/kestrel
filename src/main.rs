@@ -10,7 +10,7 @@ mod updater;
 use network::Status;
 use profiles::{Profile, Store};
 use rune::{App, AppHandle, AppSpec, Chrome, Image, ImageCache, Tx};
-use tokio::{runtime::Runtime, sync::oneshot};
+use tokio::{runtime::Runtime, sync::watch};
 
 #[derive(Default)]
 struct Kestrel {
@@ -119,8 +119,8 @@ impl Kestrel {
         let id = self.next_id;
         self.clear_peers(index);
         let profile = &mut self.profiles[index];
-        let (stop, rx) = oneshot::channel();
-        profile.stop = Some(stop);
+        let (refresh, rx) = watch::channel(());
+        profile.refresh = Some(refresh);
         profile.id = id;
         profile.status = Status::Connecting;
         profile.enabled = true;
@@ -130,7 +130,7 @@ impl Kestrel {
                 if let Some(profile) = app
                     .profiles
                     .iter_mut()
-                    .find(|p| p.id == id && p.stop.is_some())
+                    .find(|p| p.id == id && p.refresh.is_some())
                 {
                     profile.peers = peers;
                 }
@@ -143,7 +143,9 @@ impl Kestrel {
             rx,
             move |status| {
                 let open = interactive && matches!(status, Status::SignIn(_));
-                interactive = false;
+                if !matches!(status, Status::Connecting) {
+                    interactive = false;
+                }
                 handle.update(move |app, tx| app.receive(id, status, open, tx));
             },
         ));
@@ -153,13 +155,15 @@ impl Kestrel {
         let Some(index) = self
             .profiles
             .iter()
-            .position(|p| p.id == id && p.stop.is_some())
+            .position(|p| p.id == id && p.refresh.is_some())
         else {
             return;
         };
-        if matches!(status, Status::Failed(_)) {
+        if matches!(status, Status::Failed(_) | Status::Connecting) {
             self.clear_peers(index);
-            self.profiles[index].stop = None;
+        }
+        if matches!(status, Status::Failed(_)) {
+            self.profiles[index].refresh = None;
         }
         let p = &mut self.profiles[index];
         if let Status::Connected { name, .. } = &status {
@@ -186,12 +190,18 @@ impl Kestrel {
             self.peers_view = None;
         }
         if reachable {
-            // Require a fresh network map after an outage. Keep in-progress
-            // browser authorizations alive and respect manual disconnects.
-            for i in 0..self.profiles.len() {
-                let p = &self.profiles[i];
-                if p.enabled && matches!(p.status, Status::Connected { .. } | Status::Failed(_)) {
-                    self.connect(i, p.name.is_none());
+            // Let each worker finish shutting down before reusing its keys.
+            // Never interrupt a browser login or retry rejected credentials.
+            for profile in &self.profiles {
+                if profile.enabled
+                    && profile.name.is_some()
+                    && matches!(
+                        profile.status,
+                        Status::Connected { .. } | Status::Connecting
+                    )
+                    && let Some(refresh) = &profile.refresh
+                {
+                    refresh.send_replace(());
                 }
             }
         }
@@ -255,7 +265,7 @@ impl Kestrel {
         if p.name.is_none() {
             self.profiles.remove(index);
         } else {
-            p.stop = None;
+            p.refresh = None;
             p.enabled = false;
             p.status = Status::Disconnected;
             self.save();

@@ -17,14 +17,21 @@ impl View {
         }
     }
 
-    pub(super) fn render(&self, root: El, profile: &Profile, fg: Color, cx: &Cx<Kestrel>) -> El {
+    pub(super) fn render(
+        &self,
+        root: El,
+        profile: &Profile,
+        router: &crate::routing::Router,
+        fg: Color,
+        cx: &Cx<Kestrel>,
+    ) -> El {
         let muted = fg.alpha(0.7);
         let query = self.search.text.trim().to_ascii_lowercase();
         let mut list = col().w_full().gap(10.);
         let mut count = 0;
         for peer in profile.peers.iter() {
-            let ipv4 = peer.ipv4.to_string();
-            let ipv6 = peer.ipv6.to_string();
+            let routed = router.addresses(profile.id, peer);
+            let [ipv4, ipv6] = routed.map(|ip| ip.to_string());
             if !query.is_empty()
                 && !peer.name.to_ascii_lowercase().contains(&query)
                 && !peer
@@ -33,11 +40,20 @@ impl View {
                     .is_some_and(|s| s.to_ascii_lowercase().contains(&query))
                 && !ipv4.contains(&query)
                 && !ipv6.contains(&query)
+                && !peer.ipv4.to_string().contains(&query)
+                && !peer.ipv6.to_string().contains(&query)
             {
                 continue;
             }
             count += 1;
-            list = list.child(card(peer, ipv4, ipv6, fg, card_color(cx.system_dark())));
+            list = list.child(card(
+                peer,
+                ipv4,
+                ipv6,
+                routed != peer.addresses(),
+                fg,
+                card_color(cx.system_dark()),
+            ));
         }
         if count == 0 {
             list = list.child(label(
@@ -118,7 +134,7 @@ impl View {
     }
 }
 
-fn card(peer: &Peer, ipv4: String, ipv6: String, fg: Color, bg: Color) -> El {
+fn card(peer: &Peer, ipv4: String, ipv6: String, aliased: bool, fg: Color, bg: Color) -> El {
     let muted = fg.alpha(0.7);
     let (state, dot) = match peer.online {
         Some(true) => ("Online", 0x28b77c),
@@ -131,6 +147,9 @@ fn card(peer: &Peer, ipv4: String, ipv6: String, fg: Color, bg: Color) -> El {
         .child(label(&peer.name, 15., 650., fg).wrap_anywhere());
     if let Some(fqdn) = &peer.fqdn {
         names = names.child(label(fqdn, 13., 400., muted).wrap_anywhere());
+    }
+    if aliased {
+        names = names.child(label("Local IP alias", 12., 500., muted));
     }
     let host = peer.fqdn.as_ref().unwrap_or(&peer.name);
     row()
@@ -202,6 +221,7 @@ pub fn scene(app: &mut Kestrel) {
     ]
     .into_iter()
     .map(|(n, name, online)| Peer {
+        stable_id: name.into(),
         name: name.into(),
         fqdn: Some(format!("{name}.home.ts.net")),
         ipv4: [100, 64, 12, n].into(),

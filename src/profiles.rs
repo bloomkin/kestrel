@@ -8,7 +8,7 @@ use std::{
 };
 use tailscale::keys::PersistState;
 use tempfile::NamedTempFile;
-use tokio::sync::oneshot;
+use tokio::sync::watch;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Profile {
@@ -24,7 +24,7 @@ pub struct Profile {
     #[serde(skip)]
     pub peers: std::sync::Arc<[crate::peers::Peer]>,
     #[serde(skip)]
-    pub stop: Option<oneshot::Sender<()>>,
+    pub refresh: Option<watch::Sender<()>>,
 }
 
 pub struct Store {

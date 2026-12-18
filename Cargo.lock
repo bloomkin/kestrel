@@ -1507,12 +1507,14 @@ dependencies = [
 name = "kestrel"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "etherparse",
  "futures-util",
  "gethostname",
  "getrandom 0.4.4",
  "hickory-proto",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

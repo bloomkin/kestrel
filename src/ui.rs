@@ -73,7 +73,7 @@ pub fn view(app: &Kestrel, cx: &mut Cx<Kestrel>) -> El {
         && let Some(profile) = app.profiles.iter().find(|p| p.id == view.id)
         && matches!(profile.status, Status::Connected { .. })
     {
-        return view.render(root, profile, fg, cx);
+        return view.render(root, profile, &app.router, fg, cx);
     }
     let add = button("Add Tailnet", fg, true, |app, tx| {
         app.names = Some(crate::names::Names::new());

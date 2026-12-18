@@ -127,8 +127,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         queue.async {
-            self.close(TunnelError.stopped)
-            completionHandler()
+            guard let link = self.connection else { completionHandler(); return }
+            switch reason {
+            case .userInitiated, .providerDisabled, .configurationDisabled, .configurationRemoved,
+                 .authenticationCanceled, .superceded, .userLogout, .userSwitch, .appUpdate:
+                // Distinguish an intentional stop from a dropped transport so
+                // Kestrel respects disconnects made in System Settings.
+                var completed = false
+                let finish = {
+                    guard !completed else { return }
+                    completed = true
+                    if self.connection === link { self.close(TunnelError.stopped) }
+                    completionHandler()
+                }
+                link.send(content: Data([0, 0, 0, 1, 3]), completion: .contentProcessed { _ in finish() })
+                self.queue.asyncAfter(deadline: .now() + 1) { finish() }
+            default:
+                self.close(TunnelError.stopped)
+                completionHandler()
+            }
         }
     }
 

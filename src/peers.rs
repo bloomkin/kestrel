@@ -4,6 +4,7 @@ use ts_control::NodeStatus;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
+    pub stable_id: String,
     pub name: String,
     pub fqdn: Option<String>,
     pub ipv4: Ipv4Addr,
@@ -36,6 +37,7 @@ impl Peer {
 
     pub fn from_node(node: &NodeInfo) -> Self {
         Self {
+            stable_id: node.stable_id.0.clone(),
             name: node.hostname.clone(),
             fqdn: magic_name(&node.hostname, node.tailnet.as_deref()),
             ipv4: node.tailnet_address.ipv4.addr(),

@@ -1,3 +1,4 @@
+mod aliases;
 mod bridge;
 mod dns;
 mod packet;
@@ -27,6 +28,10 @@ impl From<&NodeInfo> for Local {
 }
 
 impl Local {
+    fn valid(self) -> bool {
+        self.ipv4 != dns::SERVER && self.addresses().into_iter().all(tailnet_ip)
+    }
+
     fn for_peer(self, peer: IpAddr) -> IpAddr {
         match peer {
             IpAddr::V4(_) => self.ipv4.into(),
@@ -41,6 +46,7 @@ impl Local {
 
 #[derive(Clone)]
 struct Network {
+    identity: String,
     local: Local,
     peers: Arc<[Peer]>,
     outgoing: mpsc::Sender<Vec<u8>>,
@@ -48,22 +54,48 @@ struct Network {
 
 type Networks = BTreeMap<usize, Network>;
 
+#[derive(Default)]
+struct Topology {
+    networks: Networks,
+    aliases: aliases::Aliases,
+    plan: Arc<Plan>,
+}
+
+impl Topology {
+    fn update(&mut self) {
+        self.plan = Arc::new(Plan::new(&self.networks, &mut self.aliases));
+    }
+}
+
 #[derive(Clone)]
 pub struct Router {
-    networks: watch::Sender<Networks>,
+    networks: watch::Sender<Topology>,
     incoming: broadcast::Sender<(usize, Vec<u8>)>,
 }
 
 impl Default for Router {
     fn default() -> Self {
         Self {
-            networks: watch::Sender::new(Networks::new()),
+            networks: watch::Sender::new(Topology::default()),
             incoming: broadcast::channel(256).0,
         }
     }
 }
 
 impl Router {
+    pub fn addresses(&self, id: usize, peer: &Peer) -> [IpAddr; 2] {
+        let state = self.networks.borrow();
+        peer.addresses().map(|ip| {
+            state
+                .plan
+                .routes
+                .reverse
+                .get(&(id, ip))
+                .copied()
+                .unwrap_or(ip)
+        })
+    }
+
     pub fn session(
         &self,
         id: usize,
@@ -78,14 +110,11 @@ impl Router {
 
     pub async fn run(&self, mut notify: impl FnMut(String)) -> Result<(), String> {
         let mut networks = self.networks.subscribe();
+        let mut delay = std::time::Duration::ZERO;
         loop {
-            let plan = Plan::new(&networks.borrow_and_update());
-            if plan.routes.is_empty() {
-                notify(if plan.conflicts.is_empty() {
-                    "Waiting for peers".into()
-                } else {
-                    plan.summary()
-                });
+            let plan = networks.borrow_and_update().plan.clone();
+            if plan.routes.forward.is_empty() {
+                notify("Waiting for peers".into());
                 networks.changed().await.map_err(|_| "No more sessions")?;
                 continue;
             }
@@ -96,21 +125,40 @@ impl Router {
                 tokio::select! {
                     result = &mut connection => break Some(result?),
                     _ = networks.changed() => {
-                        if Plan::new(&networks.borrow_and_update()).routes.is_empty() {
+                        if networks.borrow_and_update().plan.routes.forward.is_empty() {
                             break None;
                         }
                     }
                 }
             };
             if let Some(tunnel) = tunnel {
-                bridge::forward(
+                let started = tokio::time::Instant::now();
+                let result = bridge::forward(
                     tunnel.stream,
                     &mut networks,
                     self.incoming.subscribe(),
                     &mut notify,
                 )
-                .await
-                .map_err(|e| format!("VPN stopped. {e}"))?;
+                .await;
+                // Release the activation before retrying. Authorization and
+                // configuration failures from connect() remain user-visible.
+                #[cfg(feature = "system-tunnel")]
+                drop(tunnel.activation);
+                match result {
+                    Ok(bridge::Exit::Idle) => continue,
+                    Ok(bridge::Exit::Stopped) => return Ok(()),
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        return Err(format!("VPN stopped. {error}"));
+                    }
+                    Err(_) => {
+                        delay = crate::network::retry_delay(delay, Some(started.elapsed()));
+                        notify(format!(
+                            "VPN interrupted · Retrying in {}s",
+                            delay.as_secs()
+                        ));
+                        tokio::time::sleep(delay).await;
+                    }
+                }
             }
         }
     }
@@ -125,19 +173,32 @@ pub struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.router
-            .networks
-            .send_if_modified(|map| map.remove(&self.id).is_some());
+        self.unregister();
     }
 }
 
 impl Session {
+    pub fn unregister(&self) {
+        self.router.networks.send_if_modified(|state| {
+            if state.networks.remove(&self.id).is_none() {
+                return false;
+            }
+            state.update();
+            true
+        });
+    }
+
     pub async fn serve(
         &self,
         packets: &PacketIo,
         local: &NodeInfo,
         mut peers: watch::Receiver<Arc<[NodeInfo]>>,
     ) -> &'static str {
+        let identity = local
+            .tailnet
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let local = Local::from(local);
         let (outgoing, mut rx) = mpsc::channel::<Vec<u8>>(128);
         let send = async {
@@ -165,7 +226,8 @@ impl Session {
                     .then(a.ipv4.cmp(&b.ipv4))
             });
             let snapshot: Arc<[Peer]> = snapshot.into();
-            if self.router.networks.send_if_modified(|map| {
+            if self.router.networks.send_if_modified(|state| {
+                let map = &mut state.networks;
                 if map.get(&self.id).is_some_and(|net| {
                     net.peers == snapshot
                         && net.local == local
@@ -176,11 +238,13 @@ impl Session {
                 map.insert(
                     self.id,
                     Network {
+                        identity: identity.clone(),
                         local,
                         peers: snapshot.clone(),
                         outgoing: outgoing.clone(),
                     },
                 );
+                state.update();
                 true
             }) {
                 (self.notify)(snapshot);
@@ -206,8 +270,7 @@ impl Session {
 #[derive(Default)]
 struct Plan {
     primary: Option<Local>,
-    routes: BTreeMap<IpAddr, usize>,
-    conflicts: BTreeSet<IpAddr>,
+    routes: aliases::Routes,
     domains: BTreeSet<String>,
     records: BTreeMap<String, Vec<IpAddr>>,
 }
@@ -222,29 +285,12 @@ fn tailnet_ip(ip: IpAddr) -> bool {
 }
 
 impl Plan {
-    fn new(networks: &Networks) -> Self {
-        let mut plan = Self::default();
-        let local: BTreeSet<_> = networks
-            .values()
-            .flat_map(|n| n.local.addresses())
-            .collect();
-        for (&id, net) in networks {
-            if !net.local.addresses().into_iter().all(tailnet_ip) {
-                continue;
-            }
-            plan.primary.get_or_insert(net.local);
-            for addr in net.peers.iter().flat_map(Peer::addresses) {
-                if !tailnet_ip(addr) || addr == dns::SERVER {
-                    continue;
-                }
-                if local.contains(&addr) || plan.routes.insert(addr, id).is_some() {
-                    plan.conflicts.insert(addr);
-                }
-            }
-        }
-        for addr in &plan.conflicts {
-            plan.routes.remove(addr);
-        }
+    fn new(networks: &Networks, aliases: &mut aliases::Aliases) -> Self {
+        let mut plan = Self {
+            primary: networks.values().map(|n| n.local).find(|a| a.valid()),
+            routes: aliases.routes(networks),
+            ..Default::default()
+        };
         // Count names even for unroutable peers. An address conflict must
         // never cause an ambiguous short name to point at another machine.
         let mut unique = BTreeMap::new();
@@ -274,7 +320,7 @@ impl Plan {
             let ips: Vec<_> = peer
                 .addresses()
                 .into_iter()
-                .filter(|addr| plan.routes.get(addr) == Some(&id))
+                .filter_map(|addr| plan.routes.reverse.get(&(id, addr)).copied())
                 .collect();
             if !ips.is_empty() {
                 plan.records.insert(name, ips);
@@ -284,15 +330,12 @@ impl Plan {
     }
 
     fn summary(&self) -> String {
-        let mut text = format!("{} IP routes", self.routes.len());
+        let mut text = format!("{} IP routes", self.routes.forward.len());
         if !self.records.is_empty() {
             text.push_str(" · MagicDNS");
         }
-        if let Some(first) = self.conflicts.first() {
-            text.push_str(&format!(" · Conflict skipped: {first}"));
-            if self.conflicts.len() > 1 {
-                text.push_str(&format!(" (+{})", self.conflicts.len() - 1));
-            }
+        if self.routes.aliased > 0 {
+            text.push_str(&format!(" · {} IP aliases", self.routes.aliased));
         }
         text
     }
@@ -303,9 +346,10 @@ impl Plan {
         if dst == dns::SERVER && src == self.primary?.ipv4 && !self.domains.is_empty() {
             return dns::answer(&data, &self.records);
         }
-        let net = networks.get(self.routes.get(&dst)?)?;
+        let &(id, real) = self.routes.forward.get(&dst)?;
+        let net = networks.get(&id)?;
         if src == self.primary?.for_peer(dst)
-            && packet::translate(&mut data, src, net.local.for_peer(dst))
+            && packet::translate(&mut data, (src, dst), (net.local.for_peer(dst), real))
         {
             // A stalled device must not stall other tailnets.
             let _ = net.outgoing.try_send(data);
@@ -315,10 +359,11 @@ impl Plan {
 
     fn inbound(&self, networks: &Networks, id: usize, data: &mut [u8]) -> Option<()> {
         let (src, dst) = packet::addresses(data)?;
-        if self.routes.get(&src) != Some(&id) || dst != networks.get(&id)?.local.for_peer(src) {
+        let &alias = self.routes.reverse.get(&(id, src))?;
+        if dst != networks.get(&id)?.local.for_peer(src) {
             return None;
         }
-        packet::translate(data, dst, self.primary?.for_peer(src)).then_some(())
+        packet::translate(data, (src, dst), (alias, self.primary?.for_peer(src))).then_some(())
     }
 }
 
@@ -335,6 +380,7 @@ mod tests {
         };
         let ip = |n| IpAddr::V4(local(n).ipv4);
         let peer = |ipv4, fqdn: &str| Peer {
+            stable_id: fqdn.into(),
             name: fqdn.split('.').next().unwrap().into(),
             fqdn: Some(fqdn.into()),
             ipv4,
@@ -347,6 +393,7 @@ mod tests {
             (
                 1,
                 Network {
+                    identity: "a.ts.net".into(),
                     local: local(1),
                     peers: Arc::from([
                         peer(local(2).ipv4, "local.a.ts.net"),
@@ -360,6 +407,7 @@ mod tests {
             (
                 2,
                 Network {
+                    identity: "b.ts.net".into(),
                     local: local(2),
                     peers: Arc::from([
                         peer(local(3).ipv4, "another.b.ts.net"),
@@ -369,21 +417,18 @@ mod tests {
                 },
             ),
         ]);
-        let plan = Plan::new(&networks);
-        assert_eq!(plan.routes, BTreeMap::from([(ip(4), 2), (ip(5), 1)]));
+        let mut book = aliases::Aliases::default();
+        let plan = Plan::new(&networks, &mut book);
+        assert_eq!(plan.routes.aliased, 3);
         assert_eq!(plan.records["box.a.ts.net"], [ip(5)]);
         assert_eq!(plan.records["box.b.ts.net"], [ip(4)]);
-        for unavailable in [
-            "box.kestrel.internal",
-            "box",
-            "duplicate.a.ts.net",
-            "another.b.ts.net",
-            "foreign.a.ts.net",
-            "local.a.ts.net",
-        ] {
+        let left = plan.records["duplicate.a.ts.net"][0];
+        let right = plan.records["another.b.ts.net"][0];
+        assert_ne!(left, right);
+        assert_ne!(plan.records["local.a.ts.net"], [ip(2)]);
+        for unavailable in ["box.kestrel.internal", "box", "foreign.a.ts.net"] {
             assert!(!plan.records.contains_key(unavailable));
         }
-        assert_eq!(plan.conflicts, BTreeSet::from([ip(2), ip(3)]));
         let udp = |a, b| {
             let mut packet = vec![];
             PacketBuilder::ipv4(local(a).ipv4.octets(), local(b).ipv4.octets(), 64)
@@ -401,10 +446,73 @@ mod tests {
         let mut reply = udp(4, 2);
         plan.inbound(&networks, 2, &mut reply).unwrap();
         assert_eq!(reply, udp(4, 1));
+        let mut request = udp(1, 3);
+        assert!(packet::translate(
+            &mut request,
+            (ip(1), ip(3)),
+            (ip(1), right)
+        ));
+        plan.outbound(&networks, request);
+        assert_eq!(second.try_recv().unwrap(), udp(2, 3));
+        assert!(first.try_recv().is_err());
+        let mut reply = udp(3, 2);
+        plan.inbound(&networks, 2, &mut reply).unwrap();
+        assert_eq!(packet::addresses(&reply), Some((right, ip(1))));
         networks.remove(&1);
-        let remaining = Plan::new(&networks);
-        assert_eq!(remaining.routes.get(&ip(3)), Some(&2));
+        let remaining = Plan::new(&networks, &mut book);
+        assert_eq!(remaining.records["another.b.ts.net"], [right]);
         assert_eq!(remaining.records["box.kestrel.internal"], [ip(4)]);
         assert!(!remaining.records.contains_key("box.a.ts.net"));
+    }
+
+    #[test]
+    fn aliases_are_independent_of_mac_session_and_other_tailnets() {
+        let network = |zone: &str, machine, original| Network {
+            identity: format!("{zone}.ts.net"),
+            local: Local {
+                ipv4: [100, 64, 1, machine].into(),
+                ipv6: format!("fd7a:115c:a1e0::{machine}").parse().unwrap(),
+            },
+            peers: Arc::from([Peer {
+                stable_id: format!("peer-{zone}"),
+                name: "shared".into(),
+                fqdn: Some(format!("shared.{zone}.ts.net")),
+                ipv4: original,
+                ipv6: "fd7a:115c:a1e0::abcd".parse().unwrap(),
+                online: None,
+            }]),
+            outgoing: mpsc::channel(1).0,
+        };
+        let ip = Ipv4Addr::new(100, 64, 2, 3);
+        let mac_a = BTreeMap::from([(1, network("a", 1, ip)), (2, network("b", 2, ip))]);
+        let mac_b = BTreeMap::from([
+            (42, network("c", 4, ip)),
+            (77, network("a", 5, ip)),
+            (91, network("d", 6, ip)),
+        ]);
+        fn plan(nets: &Networks) -> Plan {
+            Plan::new(nets, &mut aliases::Aliases::default())
+        }
+        let a = plan(&mac_a);
+        let b = plan(&mac_b);
+        let shared = "shared.a.ts.net";
+        assert_eq!(a.records[shared], b.records[shared]);
+        // Keep assignments stable across versions as well as across machines.
+        assert_eq!(
+            a.records[shared],
+            [
+                "100.123.191.107".parse::<IpAddr>().unwrap(),
+                "fd7a:115c:a1e0:ffff:be00:3316:8c94:8630".parse().unwrap(),
+            ]
+        );
+        let IpAddr::V4(candidate) = a.records[shared][0] else {
+            panic!()
+        };
+        let mut extra = mac_b;
+        extra.insert(99, network("extra", 8, candidate));
+        let c = plan(&extra);
+        assert_ne!(c.records[shared][0], candidate);
+        assert_eq!(c.records[shared][1], b.records[shared][1]);
+        assert_eq!(c.records["shared.extra.ts.net"][0], candidate);
     }
 }

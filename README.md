@@ -28,4 +28,6 @@ In the [signed app](packaging/macos/RELEASING.md#provision-the-system-tunnel), c
 
 With the VPN running, use a unique MagicDNS name like `ssh user@home-server`. If multiple tailnets have a `home-server`, use the full name from **Peers**, such as `home-server.example.ts.net`. Kestrel answers IPv4 and IPv6 lookups locally for connected tailnets. Other domains keep using your existing DNS servers.
 
-Kestrel routes individual peer addresses, skips conflicting addresses and leaves the default route and advertised subnets alone. Start the VPN again after relaunching Kestrel. Plain `cargo run` supports account management and peer discovery.
+If peers share an IP, use the address in **Peers** or connect by name. Kestrel assigns each conflicting peer a separate address. Macs resolving the same conflict generate the same addresses unless one is already taken. Kestrel leaves the default route and advertised subnets alone.
+
+Kestrel reconnects after sleep and network changes. Start the VPN again after relaunching Kestrel. Plain `cargo run` supports account management and peer discovery.
