@@ -3,6 +3,7 @@ import { useLocalStorage } from "@raycast/utils";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { useEffect, useState } from "react";
+import { Copy } from "./copy";
 import { SSHActions } from "./ssh";
 
 type Device = {
@@ -132,20 +133,20 @@ export default function SearchDevices() {
                           <Action.OpenInBrowser url={`http://${ipv4}`} shortcut={{ modifiers: ["ctrl"], key: "1" }} />
                         )}
                         <ActionPanel.Section>
-                          <Action.CopyToClipboard
+                          <Copy
                             title="Copy IP Address"
                             content={ipv4}
                             shortcut={{ modifiers: ["ctrl"], key: "2" }}
                           />
-                          <Action.CopyToClipboard title="Copy IPv6 Address" content={ipv6} />
+                          <Copy title="Copy IPv6 Address" content={ipv6} />
                           {dns && (
-                            <Action.CopyToClipboard
+                            <Copy
                               title="Copy MagicDNS Name"
                               content={dns}
                               shortcut={{ modifiers: ["ctrl"], key: "3" }}
                             />
                           )}
-                          <Action.CopyToClipboard
+                          <Copy
                             title="Copy HTTPS URL"
                             shortcut={{ modifiers: ["ctrl"], key: "4" }}
                             content={`https://${dns || ipv4}`}

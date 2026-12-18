@@ -1,6 +1,7 @@
 import { Action, ActionPanel, closeMainWindow, Form, getPreferenceValues, Icon, useNavigation } from "@raycast/api";
 import { runAppleScript, showFailureToast } from "@raycast/utils";
 import { useState } from "react";
+import { Copy } from "./copy";
 import { isIPv4 } from "node:net";
 
 const scripts = {
@@ -106,7 +107,7 @@ export function SSHActions({
         />
       )}
       {command && (
-        <Action.CopyToClipboard
+        <Copy
           title="Copy SSH Command"
           shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
           content={command}
