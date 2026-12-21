@@ -143,9 +143,7 @@ async fn monitor(
         {
             Ok(Ok(snapshot)) => snapshot,
             Ok(Err(error)) => return Failure::device(error, "Couldn’t load the tailnet"),
-            Err(_) if connected.is_some() => return Failure::Retry,
-            // A registered device may still be waiting for its first approved map.
-            Err(_) => return Failure::Failed("Couldn’t load the tailnet. Check device approval."),
+            Err(_) => return Failure::Retry,
         };
         connected.get_or_insert_with(Instant::now);
         let status = Status::Connected {
