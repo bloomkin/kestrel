@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.3 — 2026-12-22
+
+### Changed
+
+- Homebrew now downloads Kestrel from the Bloomkin GitHub organization. The tap and install command are unchanged.
+
 ## 0.1.2 — 2026-12-22
 
 ### Changed
