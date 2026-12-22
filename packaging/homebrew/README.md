@@ -4,9 +4,12 @@ The [public tap](https://github.com/timwedde/homebrew-tap) contains the installa
 
 ## Release a version
 
-1. Bump the package version in Cargo.toml and Cargo.lock and commit both.
-2. Tag that commit `vX.Y.Z` and push the commit and tag to origin.
-3. GitHub Actions runs tests, signs both executables with Developer ID, submits them to Apple for notarization and publishes a tarball and SHA-256 checksum to the Kestrel GitHub Release. The Homebrew job checks the anonymous downloads before updating the formula on the tap’s main branch.
+1. Bump the package version in `Cargo.toml` and `Cargo.lock`.
+2. Review the [changelog](../../CHANGELOG.md). Move the unreleased bullets under a dated heading such as `## 0.2.0 — 2026-12-22` and leave an empty `## Unreleased` above it.
+3. Preview the GitHub release notes with `awk -v version=0.2.0 -f packaging/release-notes.awk CHANGELOG.md` from the repository root, substituting the new version. The workflow requires exactly one dated section with at least one bullet for that version.
+4. Commit all three files, tag the commit `vX.Y.Z`, and push the commit and tag to origin.
+
+GitHub Actions runs tests, signs both executables with Developer ID, submits them to Apple for notarization and publishes a tarball and SHA-256 checksum to the Kestrel GitHub Release. The Homebrew job checks the anonymous downloads before updating the formula on the tap’s main branch.
 
 If publication succeeds but the tap update fails, rerun the failed job. It uses the published archive and skips downgrades. The first successful tagged release adds the stable package to the tap.
 

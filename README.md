@@ -8,6 +8,8 @@
 
 ## Install
 
+See the [changelog](CHANGELOG.md) for what’s new.
+
 Install the prebuilt CLI and daemon on Apple silicon running macOS 13 or later.
 
 ```sh

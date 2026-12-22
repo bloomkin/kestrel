@@ -1,0 +1,18 @@
+# Kestrel changelog
+
+## Unreleased
+
+## 0.1.1 — 2026-12-21
+
+### Fixed
+
+- Kestrel now retries automatically if a tailnet takes too long to send its initial network map.
+
+## 0.1.0 — 2026-12-19
+
+### Added
+
+- Connect a Mac to multiple Tailscale networks at once. The background service restores enabled connections at startup.
+- Reach devices by IP or MagicDNS name, even when networks have overlapping addresses.
+- Manage tailnets and list devices from the command line, with JSON output for scripts.
+- Search devices across tailnets in Raycast, pin favorites, and start SSH sessions.
