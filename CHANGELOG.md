@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Prevent repeated relay latency checks from consuming bandwidth when Tailscale sends an unchanged relay map.
+
 ## 0.1.2 — 2026-12-22
 
 ### Changed
