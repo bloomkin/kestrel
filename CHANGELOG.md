@@ -2,16 +2,16 @@
 
 ## Unreleased
 
-### Fixed
-
-- Prevent repeated relay latency checks from consuming bandwidth when Tailscale sends an unchanged relay map.
-
 ## 0.1.2 — 2026-12-22
 
 ### Changed
 
 - Updated Kestrel’s Tailscale library to 0.8.1.
 - GitHub releases now include notes from the Kestrel changelog.
+
+### Fixed
+
+- Prevent repeated relay latency checks from consuming bandwidth when Tailscale sends an unchanged relay map.
 
 ## 0.1.1 — 2026-12-21
 
