@@ -17,7 +17,18 @@ brew install timwedde/tap/kestrel
 sudo brew services start timwedde/tap/kestrel
 ```
 
-For the latest development build, use `brew install --HEAD timwedde/tap/kestrel`. See the [Homebrew guide](packaging/homebrew/README.md) for upgrades and release details.
+For the latest development build, use `brew install --HEAD timwedde/tap/kestrel`. See the [Homebrew guide](packaging/homebrew/README.md) for release details.
+
+## Update
+
+Stopping Kestrel briefly disconnects all tailnets. If you’re updating a remote Mac, make sure you have another way to reach it first.
+
+```sh
+sudo brew services stop timwedde/tap/kestrel
+brew update
+brew upgrade timwedde/tap/kestrel
+sudo brew services start timwedde/tap/kestrel
+```
 
 ## Connect
 
