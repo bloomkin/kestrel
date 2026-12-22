@@ -21,7 +21,6 @@ security unlock-keychain -p "$password" "$keychain"
 security import "$signing_dir/certificate.p12" -k "$keychain" \
   -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
-security list-keychains -d user -s "$keychain"
 MACOS_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$keychain" |
   awk '/Developer ID Application:/ { print $2 }')"
 if [[ ! "$MACOS_SIGN_IDENTITY" =~ ^[0-9A-Fa-f]{40}$ ]]; then
@@ -34,7 +33,7 @@ mkdir "$signing_dir/bin"
 for name in kestrel kestreld; do
     binary="$signing_dir/bin/$name"
     install -m 755 "target/release/$name" "$binary"
-    codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" "$binary"
+    codesign --keychain "$keychain" --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" "$binary"
     codesign --verify --strict "$binary"
     [[ "$("$binary" --version)" == "$name $version" ]]
 done

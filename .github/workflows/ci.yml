@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   release:
-    if: github.repository == 'timwedde/kestrel' && !github.event.repository.private
-    runs-on: macos-26
+    if: github.repository == 'bloomkin/kestrel' && !github.event.repository.private
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 75
     permissions:
       contents: write
@@ -45,7 +45,7 @@ jobs:
 
   homebrew:
     needs: release
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 10
     concurrency: kestrel-homebrew
     steps:
