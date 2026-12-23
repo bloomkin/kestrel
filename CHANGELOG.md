@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.4 — 2026-12-23
+
 ### Fixed
 
 - Prevent control reconnects from restarting relay latency checks and limit full scans to once a minute per connected tailnet.
