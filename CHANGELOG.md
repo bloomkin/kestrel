@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.5 — 2026-12-23
+
 ### Fixed
 
 - Stop repeated relay connections from consuming bandwidth and CPU after a tailnet’s packet queues close.
