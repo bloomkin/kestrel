@@ -86,21 +86,20 @@ function deviceGroups(
   searching: boolean,
 ) {
   const pinned = searching ? [] : visible.filter(isPinned);
-  const recent: Device[] = [];
+  const devices: Device[] = [];
   const remaining = new Map(visible.map((d) => [d.id, d]));
   for (const device of pinned) remaining.delete(device.id);
   if (!searching) {
     for (const id of history) {
       const device = remaining.get(id);
       if (!device) continue;
-      recent.push(device);
+      devices.push(device);
       remaining.delete(id);
-      if (recent.length === 5) break;
     }
   }
 
   // Native sections support both Command-arrow navigation and online-first fuzzy search.
-  const devices = [...remaining.values()];
+  devices.push(...remaining.values());
   const sections = [true, null, false]
     .map((state) => ({
       key: String(state),
@@ -109,13 +108,9 @@ function deviceGroups(
     .filter((section) => section.devices.length);
   return [
     { key: "pinned", title: "Pinned", devices: pinned },
-    { key: "recent", title: "Recent", devices: recent },
     ...sections.map((section, index) => ({
       ...section,
-      title:
-        index === 0 && (pinned.length || recent.length)
-          ? "All Devices"
-          : undefined,
+      title: index === 0 && pinned.length ? "All Devices" : undefined,
     })),
   ];
 }
