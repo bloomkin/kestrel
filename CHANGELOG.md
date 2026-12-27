@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## 0.1.6 — 2026-12-27
+
 ### Changed
 
-- Raycast now shows recently used devices first within each connection status group and removes the separate Recent section.
+- Raycast now sorts devices by recent use within each connection status group, replacing the separate Recent section.
 
 ## 0.1.5 — 2026-12-23
 
